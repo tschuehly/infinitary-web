@@ -1,0 +1,276 @@
+import { type Card, type Reply, type Round, type LastTurn, type TaskLine, type FeedLine, type TaskRecord, versionOf } from "./axi.ts";
+import { cleanBody, isLivePreview } from "./clean.ts";
+
+export function escape(text: string): string {
+  return text.replace(/[&<>"']/g, (one) => `&#${one.charCodeAt(0)};`);
+}
+
+export function page(title: string, token: string, content: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#05070d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/180.png">
+<meta name="axr-token" content="${token}">
+<title>${escape(title)}</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/htmx.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+${content}
+</body>
+</html>`;
+}
+
+/** After Lucide, Infinitary's icon set; its notice is in public/vendor. */
+const ICONS = {
+  home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  tasks: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+  activity: '<path d="M22 12h-2.5a2 2 0 0 0-1.9 1.5l-2.4 8.4a.25.25 0 0 1-.5 0L9.2 2.2a.25.25 0 0 0-.5 0l-2.4 8.4A2 2 0 0 1 4.5 12H2"/>',
+  photos: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+  send: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  minus: '<path d="M5 12h14"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+};
+
+export function icon(name: keyof typeof ICONS): string {
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+}
+
+/** The message box's shape, which a card's reply row shares. */
+function capsule(id: string, label: string, placeholder: string): string {
+  return `<div class="capsule" ${id}>
+<div class="chips" hidden></div>
+<div class="line">
+<button type="button" class="round photos" aria-label="Add photos">${icon("photos")}</button>
+<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+<textarea rows="1" maxlength="20000" aria-label="${label}" placeholder="${placeholder}"></textarea>
+<button type="button" class="round send" aria-label="Send">${icon("send")}</button>
+</div>
+</div>`;
+}
+
+export function threadFragment(replies: Reply[]): string {
+  return replies
+    .map(
+      (reply) => `<div class="reply"><span class="who">${escape(reply.who === "captain" ? "you" : reply.who)}</span>
+<p>${escape(reply.text)}</p></div>`,
+    )
+    .join("");
+}
+
+function steps(card: Card): string {
+  if (!card.requiredActions?.length) return "";
+  return `<section class="steps"><h2>Steps only you can do</h2><ul>${card.requiredActions
+    .map(
+      (step) =>
+        `<li>${escape(step.title)}<ul>${(step.instructions ?? []).map((one) => `<li>${escape(one)}</li>`).join("")}</ul></li>`,
+    )
+    .join("")}</ul></section>`;
+}
+
+/** The Mac's footer order: quiet choices first, then the others, the default last. */
+function footer(card: Card): string {
+  const quiet = card.actions.filter((action) => action.variant === "ghost");
+  const rest = card.actions.filter((action) => action.variant !== "ghost");
+  const buttons = [...quiet, ...rest.filter((one) => !one.default), ...rest.filter((one) => one.default)].map(
+    (action) => {
+      const kind = action.danger || action.variant === "danger" ? "danger" : action.default ? "primary" : "";
+      return `<button type="button" class="choice ${kind}" data-axr-act="${escape(action.id)}"${action.default ? " data-axr-default" : ""}>${escape(action.label)}</button>`;
+    },
+  );
+  if (!card.actions.length && card.noteDone)
+    buttons.push(`<button type="button" class="choice primary" data-axr-done>${escape(card.noteDone.label)}</button>`);
+  return `<footer class="actions">
+<span class="stepper" hidden><button type="button" data-axr-step="-1" aria-label="Previous question">${icon("left")}</button><span></span><button type="button" data-axr-step="1" aria-label="Next question">${icon("right")}</button></span>
+${buttons.join("\n")}</footer>`;
+}
+
+/** The chip is derived from what the card is, as the app derives it. */
+export function kindOf(card: Card): "ended" | "note" | "attention" | "decision" {
+  return card.ended ? "ended" : !card.actions.length ? "note" : card.author === "host" ? "attention" : "decision";
+}
+
+/** The iPhone's raised card: head, title, body, thread, reply capsule and footer. */
+export function cardFragment(card: Card, taskKey: string | undefined, replies: Reply[]): string {
+  const kind = kindOf(card)[0]!.toUpperCase() + kindOf(card).slice(1);
+  const meta = card.meta === "firstmate" ? "first mate" : (card.meta ?? "");
+  const notes = [
+    isLivePreview(card.body) ? "Live preview: open it in Infinitary." : "",
+    card.files?.length ? "This card carries files: open them in Infinitary." : "",
+    card.attachment ? "This card opens a browser: use Infinitary for it." : "",
+    card.actions.some((action) => action.effect?.kind === "merge")
+      ? "Checks and holds of this merge show only in Infinitary."
+      : "",
+  ].filter(Boolean);
+  return `<article class="card" data-axr-id="${escape(card.id)}" data-axr-version="${escape(versionOf(card))}">
+<header class="head">
+<span class="chip" data-kind="${kind.toLowerCase()}">${kind}</span>
+${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
+<span class="meta">${escape(meta)}</span>
+<button type="button" class="minus" data-axr-aside aria-label="Put aside">${icon("minus")}</button>
+</header>
+<h1>${escape(card.title)}</h1>
+${notes.map((note) => `<p class="note">${note}</p>`).join("")}
+<form class="body" autocomplete="off" hx-ignore>${cleanBody(card.body)}</form>
+${steps(card)}
+<section class="thread">${threadFragment(replies)}</section>
+${card.replies === false ? "" : capsule("data-axr-reply", "Reply to this card", "anything to add?")}
+${footer(card)}
+</article>`;
+}
+
+export function talkFragment(turn: LastTurn | null | undefined, busy: boolean): string {
+  const rounds = [turn?.previous, turn].filter((round): round is NonNullable<typeof round> => Boolean(round));
+  const draw = (round: NonNullable<typeof turn>, index: number) => {
+    const working = index === rounds.length - 1 && busy;
+    const you = `<span class="you"><span>${escape((round.words ?? round.you) || "A picture")}</span></span>`;
+    const text = round.reply?.text ?? (working ? "Working…" : "");
+    const answer = text ? `<span class="mate${round.reply?.problem ? " problem" : ""}"><svg viewBox="0 0 24 24" class="icon mark${working ? " hot" : ""}" aria-hidden="true"><path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z"></path><circle cx="12" cy="12" r="3.2"></circle></svg><span class="text${round.reply ? "" : " quiet"}">${escape(text)}</span></span>` : "";
+    return { you, answer, id: round.askId };
+  };
+  const lines = rounds.map(draw);
+  const latest = lines.at(-1);
+  return `<button type="button" id="axr-talk-open" aria-label="Open the conversation" aria-describedby="axr-talk-preview"><span id="axr-talk-preview">${latest?.answer || latest?.you || ""}</span><span id="axr-talk-rounds" hidden>${lines.map((line, index) => `<span class="talk-round${index === lines.length - 1 ? "" : " old"}"${line.id ? ` data-talk-id="${escape(line.id)}"` : ""}>${line.you}${line.answer}</span>`).join("")}</span></button><span hidden data-talk-count="${rounds.length}" data-talk-reply="${escape(turn?.reply?.text ?? "")}" data-talk-busy="${busy}"></span>`;
+}
+
+export function tasksFragment(tasks: (TaskLine & { project: string })[]): string {
+  const lanes = [["waiting", "Waiting on you"], ["working", "Working"], ["queued", "Queued"], ["backlog", "Backlog"], ["done", "Done"]];
+  const groups = lanes.map(([lane, label]) => {
+    const rows = tasks.filter((task) => task.lane === lane);
+    if (!rows.length) return "";
+    const folded = lane === "backlog" || lane === "done";
+    const tag = folded ? "details" : "section";
+    const heading = folded ? "summary" : "h2";
+    return `<${tag} class="group" id="axr-lane-${lane}"><${heading}>${label} · ${rows.length}</${heading}>${rows.map((task) => `<button type="button" class="task ${lane}" data-task="${escape(task.key)}"><i></i><span class="key">${escape(task.key)}</span><span>${escape(task.title)}</span><span class="project">${escape(task.project)}</span></button>`).join("")}</${tag}>`;
+  }).join("");
+  return groups || '<p class="empty">No tasks yet</p>';
+}
+
+function elapsed(at: number): string {
+  const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000));
+  return minutes < 1 ? "now" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
+}
+export function activityFragment(lines: FeedLine[]): string {
+  return lines.map((line) => `<div class="event ${escape(line.kind)}"><i></i><span>${line.taskKey ? `<span class="key">${escape(line.taskKey)}</span>` : ""}${escape(line.text)}</span><span class="age">${elapsed(line.at)}</span></div>`).join("") || '<p class="empty">No activity yet</p>';
+}
+export function recordFragment(task: TaskRecord): string {
+  const facts = [["Status", task.activity || task.status], ["Goal", task.goal], ["Outcome", task.outcome], ["Waits for", task.blocked_by?.join(", ")]];
+  return `<div class="record"><span class="key">${escape(task.key)}</span><h3>${escape(task.title)}</h3><dl>${facts.filter(([, value]) => value).map(([name, value]) => `<dt>${escape(name!)}</dt><dd>${escape(value!)}</dd>`).join("")}</dl></div>`;
+}
+
+export function pagerFragment(at: number, count: number, aside: number, unread: number, ahead: number): string {
+  const previousDot = ahead >= 0 && ahead < at;
+  const dot = `<i class="dot"${ahead < 0 ? " hidden" : ""}></i>`;
+  return `<button type="button" data-page="-1" aria-label="Previous card"${count < 2 ? " hidden" : ""}${at <= 0 ? " disabled" : ""}>${icon("left")}${ahead >= 0 && previousDot ? dot : ""}</button><span class="count">${count > 1 && at >= 0 ? `${at + 1} of ${count}` : ""}</span><button type="button" data-page="1" aria-label="Next card"${count < 2 ? " hidden" : ""}${at >= count - 1 ? " disabled" : ""}>${icon("right")}${!previousDot ? dot : ""}</button><button type="button" class="badge"${unread ? "" : " hidden"}>${unread} new</button><button type="button" class="aside"${aside ? "" : " hidden"}>${aside} aside</button>`;
+}
+
+export function conversationFragment(rounds: Round[], waiting: Row[], cardsOnly: boolean, more: boolean): string {
+  const ordered = rounds.toSorted((a, b) => b.at - a.at);
+  const bubble = (words: string) => `<div class="you"><span>${escape(words || "A picture")}</span></div>`;
+  const tile = (card: { title: string; presentation: string; taskKey?: string }) => `<div class="tile"><span class="chip">${escape(card.presentation)}</span><span class="title">${escape(card.title)}</span><span class="key">${escape(card.taskKey ?? "")}</span></div>`;
+  const answer = (text: string, problem = false) => `<div class="mate${problem ? " problem" : ""}"><svg viewBox="0 0 24 24" class="icon mark" aria-hidden="true"><path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z"></path><circle cx="12" cy="12" r="3.2"></circle></svg><span class="text">${escape(text)}</span></div>`;
+  let body: string;
+  if (cardsOnly) {
+    const seen = new Set(waiting.map((card) => card.id));
+    const list = waiting.map((card) => `<button type="button" class="tile" data-open-card="${escape(card.id)}"><span class="title">${escape(card.title)}</span><span class="age">${elapsed(card.at)}</span></button>`).join("");
+    const answered = ordered.flatMap((round) => {
+      if (round.kind === "message" || seen.has(round.card.id)) return [];
+      seen.add(round.card.id);
+      const words = round.kind === "choice" ? `You chose “${round.label}”` : `You replied “${round.you}”`;
+      return [`${tile(round.card)}<p class="answered">${escape(words)} · ${escape(new Date(round.at).toLocaleString())}</p>`];
+    }).reverse().join("");
+    body = `<div class="group"><h2>Waiting on you · ${waiting.length}</h2></div>${list}${answered ? `<div class="group"><h2>Answered</h2></div>${answered}` : ""}`;
+  } else {
+    let lastDay = "";
+    let lastTime = "";
+    body = ordered.toReversed().map((round) => {
+      const date = new Date(round.at);
+      const today = new Date();
+      const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+      const day = date.toDateString() === today.toDateString() ? "Today" : date.toDateString() === yesterday.toDateString() ? "Yesterday" : date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+      const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      const dayLabel = day !== lastDay ? `<div class="day">${escape(day)}</div>` : "";
+      const timeLabel = time !== lastTime ? `<div class="time">${escape(time)}</div>` : "";
+      lastDay = day;
+      lastTime = time;
+      let content = "";
+      if (round.kind === "message") content = bubble(round.words ?? round.you) + (round.reply ? answer(round.reply.words ?? round.reply.text, round.reply.problem) : "");
+      else if (round.kind === "choice") content = tile(round.card) + bubble(`Chose “${round.label}”`);
+      else content = tile(round.card) + bubble(round.words ?? round.you) + (round.answer ? answer(round.answer.text) : "") + (round.reply ? answer(round.reply.words ?? round.reply.text, round.reply.problem) : "");
+      return `${dayLabel}<div class="round-block" id="axr-round-${escape(round.id)}">${timeLabel}${content}</div>`;
+    }).join("") || '<p class="empty">Nothing said yet.</p>';
+  }
+  const oldest = ordered.at(-1);
+  return `${body}<span hidden data-cv-more="${more}" data-cv-at="${oldest?.at ?? ""}" data-cv-id="${escape(oldest?.id ?? "")}"></span>`;
+}
+
+type Row = { id: string; version: string; title: string; at: number; kind?: string; taskKey?: string };
+type Stage = { cards: Row[]; aside: Row[] };
+
+/** The whole page: top bar, the three tabs, the message box and the Conversation sheet. */
+export function homePage(stage: Stage | undefined, card: string): string {
+  const tab = (name: "home" | "tasks" | "activity", label: string) =>
+    `<button type="button" role="tab" data-tab="${name}" aria-label="${label}" aria-selected="${name === "home"}">${icon(name)}</button>`;
+  return `<div id="axr" data-stage="${escape(JSON.stringify(stage ?? null))}">
+<nav class="bar" id="axr-bar"><div class="barrow">
+<div id="axr-pager" class="pager" hidden>
+<button type="button" data-page="-1" aria-label="Previous card">${icon("left")}</button>
+<button type="button" class="count" id="axr-list-switch" aria-label="Show all cards as a list"></button>
+<button type="button" data-page="1" aria-label="Next card">${icon("right")}<i class="dot" hidden></i></button>
+</div>
+<div class="strip" role="tablist">${tab("home", "Home")}${tab("tasks", "Tasks")}${tab("activity", "Activity")}</div>
+<div class="side"><button type="button" class="aside" hidden></button></div>
+</div>
+<div class="logrow"><div id="axr-talk" hidden>
+<button type="button" id="axr-talk-open" aria-label="Open the conversation" aria-describedby="axr-talk-preview"><span id="axr-talk-preview"></span><span id="axr-talk-rounds" hidden></span></button>
+</div><button type="button" id="axr-fullscreen" aria-label="Enter fullscreen" hidden>⛶</button></div>
+<p id="axr-status" role="status" hidden></p>
+</nav>
+<p id="axr-reach" class="reach"${stage ? " hidden" : ""}>Infinitary is closed on the Mac</p>
+<p id="axr-off" class="off-line" hidden>Changes are off until this Mac is back.</p>
+<main data-view="home">
+<div id="axr-stage">${card}</div>
+<div id="axr-list" hidden></div>
+<p id="axr-empty" class="empty"${stage && !stage.cards.length ? "" : " hidden"}>No open cards. Nothing waits on you.</p>
+</main>
+<main data-view="tasks" hidden></main>
+<main data-view="activity" hidden></main>
+<div id="axr-foot">
+${capsule('id="axr-message"', "Message to your first mate", "Give your first mate a task")}
+</div>
+<dialog id="axr-sheet" aria-label="Conversation">
+<div class="sheet-head"><h2>Conversation</h2><button type="button" class="choice" data-close>Done</button></div>
+<div class="segments"><button type="button" data-cv="all" aria-pressed="true">Everything</button><button type="button" data-cv="cards" aria-pressed="false">Cards</button></div>
+<div class="sheet-body"></div>
+</dialog>
+<dialog id="axr-record" aria-label="Task record">
+<div class="sheet-head"><h2>Task</h2><button type="button" class="choice" data-close>Done</button></div>
+<div class="sheet-body"></div>
+</dialog>
+</div>`;
+}
+
+export function signInPage(token: string, wrong: boolean): string {
+  return `<main class="plain">
+<h1>Sign in this device</h1>
+<p>Type the key from <code>lan-key</code> in the infinitary-remote config folder on the Mac.</p>
+${wrong ? `<p class="note">That key is not right.</p>` : ""}
+<form method="post" action="/signin">
+<input type="hidden" name="token" value="${token}">
+<label class="field">Key <input name="key" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+<footer class="actions"><button type="submit" class="choice primary">Sign in</button></footer>
+</form>
+</main>`;
+}
+
+export function messagePage(message: string): string {
+  return `<main class="plain"><a href="/">Home</a><h1>${escape(message)}</h1></main>`;
+}

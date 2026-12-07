@@ -1,0 +1,33 @@
+<!-- Cut from a real Infinitary plan card; names replaced. -->
+<p>A small TypeScript server on this Mac runs <code class="inf-mono">infinitary-axi</code> for you.</p>
+<section>
+<h3>How a press travels</h3>
+<figure aria-label="Flow from phone to Infinitary">
+<svg viewBox="0 0 750 100" width="100%" role="img">
+  <rect x="190" y="30" width="150" height="64" rx="8" style="fill:var(--accent-dim);stroke:var(--accent)"/>
+  <text x="265" y="58" text-anchor="middle" style="fill:var(--fg-1);font-size:14px">axi-remote</text>
+  <line x1="340" y1="62" x2="396" y2="62" style="stroke:var(--fg-3);stroke-width:1.5"/>
+  <path d="M396 62 l-7 -4 v8 z" style="fill:var(--fg-3)"/>
+</svg>
+</figure>
+</section>
+<fieldset>
+<legend>How do your phone and PC reach this Mac? (required)</legend>
+<label><input type="radio" name="route" value="tailscale" required data-inf-recommended> Tailscale: nothing public</label>
+<label><input type="radio" name="route" value="cloudflare" required> Cloudflare sign-in</label>
+<label><input type="radio" name="route" value="something-else" data-inf-write-in> Something else</label>
+</fieldset>
+<fieldset>
+<legend>How much of each card should the page show? (required)</legend>
+<label><input type="radio" name="body" value="full" required data-inf-recommended> Full card</label>
+<label><input type="radio" name="body" value="plain" required> Plain words</label>
+</fieldset>
+<table data-inf-tradeoff>
+<tr><th></th><th>Security</th><th>User experience</th></tr>
+<tr data-inf-option="tailscale"><td>Tailscale</td><td data-inf-level="high">nothing on the internet</td><td data-inf-level="medium">an app on each device</td></tr>
+</table>
+<label class="inf-plan-careful"><input type="checkbox" name="careful" value="app" checked data-inf-recommended> <span>Build part 1 with a careful review</span></label>
+<details>
+<summary>Evidence</summary>
+<ul><li>This Mac: Node 26, pnpm.</li></ul>
+</details>

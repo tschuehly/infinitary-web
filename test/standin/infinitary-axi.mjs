@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// Stands in for infinitary-axi, which refuses any program of a crew. Its verbs,
+// answers and refusals follow Infinitary 0.8.15's src/core/axi/captainCommands.ts
+// and the launcher in resources' axi-bin.
+import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+
+const file = process.env.STANDIN_STATE;
+const argv = process.argv.slice(2);
+appendFileSync(`${file}.log`, `${JSON.stringify(argv)}\n`);
+const state = JSON.parse(readFileSync(file, "utf8"));
+const save = () => writeFileSync(file, JSON.stringify(state));
+
+function fail(error, code, exit = 1) {
+  process.stdout.write(`error: ${JSON.stringify(error)}\ncode: ${code}\n`);
+  process.exit(exit);
+}
+const print = (data) => process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+
+if (state.closed || (file && existsSync(`${file}.closed`)))
+  fail("Infinitary is not open, so infinitary-axi cannot reach it", "NO_CHANNEL");
+
+const positional = [];
+const flags = { "--answer": [] };
+for (let i = 0; i < argv.length; i++) {
+  const arg = argv[i];
+  if (arg === "--") {
+    positional.push(...argv.slice(i + 1));
+    break;
+  }
+  if (arg === "--json" || arg === "--string" || arg === "--full") flags[arg] = true;
+  else if (arg === "--answer") flags[arg].push(argv[++i]);
+  else if (arg.startsWith("--")) flags[arg] = argv[++i];
+  else positional.push(arg);
+}
+
+const [noun, verb, id, extra] = positional;
+const open = state.cards.find((card) => card.id === id);
+
+/** The request's arguments from `--input`, noted with the file's mode so a test can read both. */
+function input() {
+  const path = flags["--input"];
+  const values = JSON.parse(readFileSync(path, "utf8"));
+  appendFileSync(`${file}.inputs`, `${JSON.stringify({ channel: verb, values, path, mode: statSync(path).mode & 0o777 })}\n`);
+  return values;
+}
+const answer = (value) => print({ channel: verb, value });
+const changed = () => {
+  state.revision = (state.revision ?? 0) + 1;
+  save();
+};
+const find = (cardId) => state.cards.find((card) => card.id === cardId) ?? fail(`No open card ${cardId}`, "REFUSED");
+
+if (noun === "api" && verb === "inf:app:healthcheck") {
+  answer({ ok: true, version: "0.8.15", platform: "darwin", protocolVersion: state.protocolVersion ?? "16.0.0", capabilities: [] });
+} else if (noun === "watch") {
+  if (flags["--after"] !== undefined) await new Promise((resolve) => setTimeout(resolve, 1000));
+  const now = JSON.parse(readFileSync(file, "utf8"));
+  const revision = now.revision ?? 0;
+  const moved = flags["--after"] !== undefined && Number(flags["--after"]) !== revision;
+  // `events` are `inf:event` summaries, the payload as a JSON string; without any, a card changed.
+  const changes = (now.events ?? [undefined]).map((event) =>
+    event ? { cursor: revision, channel: "inf:event", summary: JSON.stringify(event) } : { cursor: revision, channel: "inf:cards" },
+  );
+  print({ cursor: revision, changes: moved ? changes : [] });
+} else if (noun === "say") {
+  if (flags["--card"]) find(flags["--card"]);
+  changed();
+  print({ sent: "yes", to: "your first mate" });
+} else if (noun === "api" && verb === "inf:converse") {
+  const [message] = input();
+  if (message.visibleCardId) find(message.visibleCardId);
+  answer({ ok: true });
+} else if (noun === "api" && verb === "inf:cards:reply") {
+  find(input()[0]);
+  changed();
+  answer({ ok: true });
+} else if (noun === "api" && verb === "inf:cards:minimize") {
+  const [cardId, minimized] = input();
+  find(cardId).minimized = minimized;
+  changed();
+  answer({ ok: true });
+} else if (noun === "api" && verb === "inf:cards:note-done") {
+  const [cardId, submission] = input();
+  const card = find(cardId);
+  if (submission.offerId !== card.offerId || submission.lifecycleId !== card.lifecycleId)
+    fail("This card changed since you read it.", "REFUSED");
+  state.cards = state.cards.filter((one) => one !== card);
+  changed();
+  answer({ ok: true });
+} else if (noun === "api" && verb === "inf:conversation:state") {
+  answer({ busy: state.busy === true });
+} else if (noun === "api" && verb === "inf:conversation:last-turn") {
+  answer(state.lastTurn ?? null);
+} else if (noun === "api" && verb === "inf:conversation:thread") {
+  const [{ limit, before }] = input();
+  const older = (state.rounds ?? []).filter((round) => !before || round.at < before.at);
+  answer({ rounds: older.slice(0, limit), more: older.length > limit });
+} else if (noun === "api" && verb === "inf:feed:recent") {
+  answer(state.feed ?? []);
+} else if (noun === "api" && verb === "inf:tasks:board") {
+  answer(state.board ?? { projects: [], tasks: [] });
+} else if (noun === "task" && verb === "list") {
+  const tasks = state.tasks ?? [];
+  print({ tasks: tasks.map(({ key, title, lane, activity, status }) => ({ key, title, lane, activity, status })), count: `${tasks.length} of ${tasks.length}` });
+} else if (noun === "task" && verb === "show") {
+  print(state.tasks?.find((task) => task.key === id) ?? fail(`No task ${id}`, "REFUSED"));
+} else if (noun === "api" && verb === "inf:cards:list") {
+  print({ channel: verb, value: state.cards });
+} else if (noun === "api" && verb === "inf:cards:picture") {
+  const picture = state.pictures?.[id];
+  if (!picture) fail("No card picture has that name.", "REFUSED");
+  print({ channel: verb, value: picture });
+} else if (noun === "card" && verb === "thread") {
+  const replies = state.threads?.[id] ?? [];
+  print({ replies, count: `${replies.length} of ${replies.length}` });
+} else if (noun === "card" && verb === "act") {
+  if (!open) fail(`No open card ${id}`, "REFUSED");
+  const button = open.actions.find((action) => action.id === extra);
+  if (!button) fail(`Card ${id} has no button ${extra}`, "VALIDATION_ERROR", 2);
+  if (flags["--version"] !== `${open.offerId}/${open.lifecycleId}`)
+    fail("This card changed since you read it.", "REFUSED");
+  state.cards = state.cards.filter((card) => card !== open);
+  state.revision = (state.revision ?? 0) + 1;
+  save();
+  print({ card: id, pressed: button.label });
+} else if (noun === "card" && verb === "reply") {
+  if (!open) fail(`No open card ${id}`, "REFUSED");
+  state.threads ??= {};
+  (state.threads[id] ??= []).push({ who: "captain", at: new Date().toISOString(), text: extra });
+  state.revision = (state.revision ?? 0) + 1;
+  save();
+  print({ card: id, replied: "yes", thread: `${state.threads[id].length} replies` });
+} else fail(`Unknown command ${argv.join(" ")}`, "VALIDATION_ERROR", 2);

@@ -1,0 +1,265 @@
+/** `infinitary-axi` as the server uses it: each verb an argument list, never a shell. */
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export type Action = {
+  id: string;
+  label: string;
+  default?: boolean;
+  danger?: boolean;
+  variant?: string;
+  effect?: { kind?: string; target?: string };
+};
+
+/** The fields of the app's own card record that the page draws. */
+export type Card = {
+  id: string;
+  taskId?: string;
+  author?: string;
+  title: string;
+  meta?: string;
+  body: string;
+  actions: Action[];
+  createdAt?: number;
+  /** Raised above the rest when a put-off card comes back; the stack sorts by it first. */
+  priority?: number;
+  /** The author declared it takes the stage when it arrives. */
+  holdsPlace?: boolean;
+  minimized?: boolean;
+  noteDone?: { label: string };
+  ended?: unknown;
+  offerId?: string;
+  lifecycleId?: string;
+  replies?: boolean;
+  requiredActions?: { title: string; instructions?: string[] }[];
+  files?: unknown[];
+  attachment?: unknown;
+};
+
+export type Reply = { who: string; at: string; text: string };
+
+export type Board = {
+  projects: { id: string; key: string; name: string }[];
+  tasks: { id: string; key: string }[];
+};
+
+export type Picture = { mimeType: string; data: string };
+
+type Said = { text: string; words?: string; problem?: boolean };
+type Turn = { you: string; words?: string; askId?: string; reply: Said | null };
+export type LastTurn = Turn & { previous?: Turn | null };
+
+export type RoundCard = { id: string; title: string; presentation: string; taskKey?: string };
+export type Round = { id: string; at: number } & (
+  | { kind: "message"; you: string; words?: string; reply: Said | null }
+  | { kind: "choice"; card: RoundCard; label: string }
+  | {
+      kind: "reply";
+      card: RoundCard;
+      you: string;
+      words?: string;
+      answer: { who: string; text: string } | null;
+      reply?: Said | null;
+    }
+);
+export type Cursor = { at: number; id: string };
+
+export type FeedLine = { kind: string; text: string; at: number; taskKey?: string };
+export type TaskLine = { key: string; title: string; lane: string; activity: string };
+export type TaskRecord = {
+  key: string;
+  title: string;
+  status: string;
+  lane: string;
+  activity: string;
+  goal: string | null;
+  outcome?: string;
+  blocked_by: string[];
+};
+
+export type Watched = {
+  cursor?: string | number;
+  changes?: { channel: string; summary?: string }[];
+  reloaded?: boolean;
+};
+
+/** The two ids that name which version of a card was shown. */
+export type Submission = { offerId?: string; lifecycleId?: string };
+
+export class AxiFailure extends Error {
+  code: string;
+  constructor(message: string, code: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** The major of Infinitary's client contract this server was written against; a new major may rename or redefine requests. */
+export const PROTOCOL_MAJOR = 16;
+/** The app can update under a running server, so a passed check is not kept for good. */
+const CHECK_MS = 60_000;
+
+/** Errors print as TOON lines even with `--json`; a quoted value there is quoted as JSON is. */
+function toonField(output: string, name: string): string | undefined {
+  const raw = new RegExp(`^${name}: (.*)$`, "m").exec(output)?.[1];
+  if (!raw?.startsWith('"')) return raw;
+  try {
+    return String(JSON.parse(raw));
+  } catch {
+    return raw;
+  }
+}
+
+/** The version `card show` prints and `card act --version` takes back. */
+export function versionOf(card: Submission): string {
+  return card.offerId || card.lifecycleId ? `${card.offerId ?? ""}/${card.lifecycleId ?? ""}` : "";
+}
+
+/** Ids reach the command as positional words, where a leading hyphen would read as a flag. */
+export function isId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9._:-]{0,255}$/.test(value);
+}
+
+export function axi(command: string) {
+  let checked: Promise<void> | undefined;
+  let checkedAt = 0;
+  function supported(): Promise<void> {
+    if (checked && Date.now() - checkedAt < CHECK_MS) return checked;
+    checkedAt = Date.now();
+    const checking = call<{ value: { protocolVersion?: unknown } }>(["api", "inf:app:healthcheck", "--json"]).then(({ value }) => {
+      const version = String(value?.protocolVersion);
+      if (Number.parseInt(version, 10) !== PROTOCOL_MAJOR)
+        throw new AxiFailure(
+          `This Infinitary speaks protocol ${version}; infinitary-remote needs ${PROTOCOL_MAJOR}.x. Update the older one.`,
+          "WRONG_PROTOCOL",
+        );
+    });
+    checked = checking;
+    // A failure is not kept: the next call asks again.
+    checking.catch(() => {
+      if (checked === checking) checked = undefined;
+    });
+    return checking;
+  }
+
+  async function run<T>(args: string[], signal?: AbortSignal): Promise<T> {
+    await supported();
+    return call<T>(args, signal);
+  }
+
+  function call<T>(args: string[], signal?: AbortSignal): Promise<T> {
+    return new Promise((resolve, reject) => {
+      execFile(
+        command,
+        args,
+        // A picture arrives as base64 inside the JSON answer.
+        { timeout: 70_000, maxBuffer: 96 * 1024 * 1024, signal },
+        (error, stdout) => {
+          if (!error) {
+            try {
+              resolve(JSON.parse(stdout) as T);
+            } catch {
+              reject(new AxiFailure("infinitary-axi answered something other than JSON", "BAD_ANSWER"));
+            }
+            return;
+          }
+          const code = toonField(stdout, "code") ?? "FAILED";
+          reject(new AxiFailure(toonField(stdout, "error") ?? "infinitary-axi did not run", code));
+        },
+      );
+    });
+  }
+
+  const api = async <T>(channel: string, ...args: string[]): Promise<T> =>
+    (await run<{ value: T }>(["api", channel, "--string", "--json", ...(args.length ? ["--", ...args] : [])])).value;
+
+  /**
+   * Objects and photos go through a file only this account can read: an
+   * argument list is visible to every program and has a length limit.
+   */
+  async function send<T>(channel: string, values: unknown[]): Promise<T> {
+    const folder = await mkdtemp(join(tmpdir(), "infinitary-remote-"));
+    try {
+      const file = join(folder, "input.json");
+      await writeFile(file, JSON.stringify(values), { mode: 0o600 });
+      return (await run<{ value: T }>(["api", channel, "--input", file, "--json"])).value;
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
+
+  return {
+    supported,
+    /** Body, buttons and version from one snapshot, so a press names exactly what was drawn. */
+    cards(): Promise<Card[]> {
+      return api("inf:cards:list");
+    },
+    board(): Promise<Board> {
+      return api("inf:tasks:board");
+    },
+    async thread(id: string): Promise<Reply[]> {
+      return (await run<{ replies: Reply[] }>(["card", "thread", "--limit", "500", "--json", "--", id])).replies;
+    },
+    picture(name: string): Promise<{ contentType: string; data: string }> {
+      return api("inf:cards:picture", name);
+    },
+    act(id: string, action: string, version: string, answers: [string, string][]): Promise<{ window?: string }> {
+      const flags = answers.flatMap(([name, value]) => ["--answer", `${name}=${value}`]);
+      return run(["card", "act", "--version", version, ...flags, "--json", "--", id, action]);
+    },
+    /** A note's own button (Got it, or Done), with whatever its field holds. */
+    noteDone(id: string, version: Submission, words: string): Promise<unknown> {
+      const written = { name: "anything_else", values: [], changed: true, written: words };
+      return send("inf:cards:note-done", [
+        id,
+        { id: crypto.randomUUID(), ...version, reading: "none" },
+        ...(words ? [{ answers: [written] }] : []),
+      ]);
+    },
+    reply(id: string, words: string): Promise<unknown> {
+      return run(["card", "reply", "--json", "--", id, words]);
+    },
+    replyWithPictures(id: string, text: string, images: Picture[]): Promise<unknown> {
+      return send("inf:cards:reply", [id, { text, images }]);
+    },
+    setAside(id: string, aside: boolean): Promise<unknown> {
+      return send("inf:cards:minimize", [id, aside]);
+    },
+    say(words: string, card: string | undefined): Promise<unknown> {
+      return run(["say", ...(card ? ["--card", card] : []), "--json", "--", words]);
+    },
+    /** `say` takes no pictures, so a message with them goes to the request it wraps. */
+    converse(text: string, images: Picture[], card: string | undefined): Promise<unknown> {
+      return send("inf:converse", [{ text, images, ...(card ? { visibleCardId: card } : {}) }]);
+    },
+    lastTurn(): Promise<LastTurn | null> {
+      return api("inf:conversation:last-turn");
+    },
+    async busy(): Promise<boolean> {
+      return (await api<{ busy: boolean }>("inf:conversation:state")).busy;
+    },
+    /** Newest first, 30 rounds a page, the app's own page size. */
+    rounds(before: Cursor | undefined): Promise<{ rounds: Round[]; more: boolean }> {
+      return send("inf:conversation:thread", [{ limit: 30, ...(before ? { before } : {}) }]);
+    },
+    feed(): Promise<FeedLine[]> {
+      return api("inf:feed:recent");
+    },
+    async tasks(): Promise<TaskLine[]> {
+      return (await run<{ tasks: TaskLine[] }>(["task", "list", "--limit", "5000", "--json"])).tasks;
+    },
+    task(key: string): Promise<TaskRecord> {
+      return run(["task", "show", "--full", "--json", "--", key]);
+    },
+    /** Without a cursor it answers at once with one; with one it waits for the next change. */
+    watch(after: Watched["cursor"], signal: AbortSignal): Promise<Watched> {
+      const from = after === undefined ? ["--for", "0"] : ["--for", "50", "--after", String(after)];
+      // `activity` is `inf:event`, which carries the conversation and task changes.
+      return run(["watch", "--only", "cards,activity", ...from, "--json"], signal);
+    },
+  };
+}
+
+export type Axi = ReturnType<typeof axi>;

@@ -1,0 +1,31 @@
+{
+  "name": "infinitary-remote",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "packageManager": "pnpm@11.27.0",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc --noEmit",
+    "check": "pnpm typecheck && pnpm test",
+    "check:preview-browser": "node --test 'test/browser/*.test.ts'",
+    "preview:loopback": "node dev/preview.ts",
+    "preview:certificate": "node dev/preview-certificate.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "dompurify": "^3.5.1",
+    "hono": "^4.13.23",
+    "htmx.org": "4.0.2",
+    "jsdom": "^31.0.1"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^26.6.11",
+    "playwright": "1.65.2",
+    "typescript": "^7.0.2"
+  }
+}

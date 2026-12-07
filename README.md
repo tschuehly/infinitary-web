@@ -1,0 +1,165 @@
+# infinitary-remote
+
+**Unofficial. Not made, supported or endorsed by Infinitary Labs.**
+It lets a browser act on your cards with your full authority; read [Who gets in](#who-gets-in) before you run it.
+
+[Infinitary](https://github.com/infinitary-labs/infinitary-apps) from your phone or another computer, in the look of its iPhone app.
+A small server on the Mac runs `infinitary-axi` and serves a page.
+Every press and message counts as yours, marked From `infinitary-axi`.
+
+## What the page does
+
+- Home shows one open card at a time in the Mac's order: oldest first, so a new card goes last and a revised card keeps its place; a card the Mac raises again leads. Pick, press, reply with words or photos. Swipe left for the next card or right for the previous one. Vertical scrolling, interactive fields and sideways-scrolling drawings keep their own gestures.
+- The arrows and the count (`1/5`) sit in the top bar, left of the tabs; the aside count (`2 aside`) sits right of them. They show on Home only.
+- Tap the count to see every card as a list, as on the Mac: a dot for new cards, kind, task key, time and title. The minus puts a card aside and a note's check presses Got it. A row opens its card, and the count then reads Back to list. The page remembers the list or single-card choice on that device.
+- `2 aside` opens the list with the put-aside cards unfolded at its foot; tapping one brings it back and opens it.
+- With one open card and nothing aside, the card shows alone and the count is hidden.
+- A card that arrives waits last, unread, behind a dot on the arrow that leads to it; the shown card stays, as on the Mac. A card its author marks as holding its place comes up at once, unless you are answering the shown one.
+- When the shown card leaves, the first unread card comes up, else the next one, else the previous one.
+- Cards fill the phone's width without outer margins. The compact top bar and bottom message box remain visible while you read or scroll.
+- The message box sends words and up to 4 photos to your first mate and shows the message immediately while it is sent. The progress log is in the top bar on every tab and shows the latest line. Tap it to read the conversation, newest at the bottom.
+- Successful presses and replies show a small confirmation for three seconds. Refusals stay visible.
+- Cards and the progress log catch up automatically when the connection returns or the page comes back into view. HTTPS links in card bodies open separately in your browser or the associated app.
+- Tasks and Activity are read-only. Activity lists the newest line at the bottom, opens scrolled there and stays there as lines arrive.
+- With Infinitary closed or the Mac out of reach, changes are off.
+- It follows the device's dark or light setting.
+
+Live previews, card files, browser handoffs and a merge's checks show only in Infinitary.
+Starting or steering tasks, Settings, Panels and notifications are not here.
+
+On Android and desktop browsers that support the Fullscreen API, tap the fullscreen button in the top bar; tap it again to exit. Fullscreen ends when the page reloads. No tailnet or certificate change is required for that button. iPhone Safari does not provide page fullscreen through this button.
+
+### Install on Android over home Wi-Fi
+
+Use the stable LAN address configured for the certificate, for example `https://192.168.1.20:8443/`. This route needs `"lan": true` in the [config](#config). In Chrome, open the menu → **Add to Home screen** → **Install app**, then launch the icon. The installed page needs the Mac and home network to be reachable; it does not cache cards or queue changes offline. The browser hides its address bar in the installed app, though Android system bars depend on the browser. The fullscreen button remains available in ordinary tabs. Do not proceed past a certificate warning.
+
+The home network needs a stable address, such as a DHCP reservation, before relying on this URL. A changed address needs a replacement server certificate with that address in its subject alternative names, and a newly installed app may have a different identity. The phone must trust the dedicated LAN CA. Install only the public CA certificate after verifying its fingerprint through a trusted channel. On Android, search Settings for **CA certificate** and install it from device storage; menu names vary by phone. To remove its trust, search Settings for **user credentials** or **trusted credentials**, select the CA under **User** and remove it. Trusting a CA permits it to issue other certificates the phone may trust; keep its private key protected on the Mac.
+
+Set both `lanCertificate` and `lanCertificateKey` to the server certificate and its private key, then restart the service. They must be PEM files. Keep the CA key separate and owner-only; never copy it to the phone. Before the server certificate expires, issue a replacement with the same CA, the stable address in its IP subject alternative name, and server authentication usage. Update the configured files and restart the service. Renew or replace the CA before its own expiry and install the new public CA on the phone through a trusted channel. Omitting both configuration fields keeps the original self-signed LAN fallback; configuring only one fails startup rather than silently changing the certificate.
+
+Photos are PNG, JPEG, GIF or WebP, each up to about 5.6 MB.
+A card's buttons carry words only, so send attached photos as a reply first.
+
+## Run it
+
+Needs Node 26, pnpm, Infinitary open on the Mac, and Tailscale for the tailnet route.
+It is written for Infinitary protocol 16 (checked with 0.8.15); with another major it says so and sends nothing.
+
+```sh
+pnpm install
+pnpm start
+```
+
+Nobody gets in until the [config](#config) has a `login` (Tailscale) or `"lan": true` (local network).
+
+Start it from your own shell or a login service. `infinitary-axi` refuses to run for programs Infinitary started.
+
+## Development preview (loopback only)
+
+For an isolated, read-only preview using the test stand-in, choose a disposable
+state file and run:
+
+```sh
+PREVIEW_STATE=/tmp/infinitary-remote-preview.json pnpm preview:loopback
+```
+
+Open `http://127.0.0.1:18764/` on the same computer. CSS and JavaScript saves
+reload the page; TypeScript and HTML saves restart the preview process and then
+reload it. Preview requests cannot change cards, and the server never runs the
+real Infinitary command. It overwrites the specified state file and may write
+stand-in logs beside it; use only a disposable location. Stop it with Ctrl-C.
+The default HTTP preview is not reachable from a phone. For HTTPS on the same
+computer, supply `PREVIEW_CERT` and `PREVIEW_CERT_KEY` as paths to a separate
+PEM certificate and key. For a private phone preview, also set
+`PREVIEW_LAN_ADDRESS` to this computer's wired or Wi-Fi IPv4 address and
+`PREVIEW_LAN_KEY_FILE` to a separate disposable key file. The server creates a
+random key in that file if it does not exist. The phone must trust the preview
+certificate without bypassing browser warnings, and enter the preview key. The
+LAN uses the existing local-network access rules; card actions remain disabled.
+To generate a separate, one-day CA and server certificate for the phone preview:
+
+```sh
+PREVIEW_LAN_ADDRESS=<private-ipv4-address> pnpm preview:certificate
+```
+
+The command prints the disposable directory, public CA path, server certificate
+and key paths, and the CA's SHA-256 fingerprint. Set `PREVIEW_CERT` and
+`PREVIEW_CERT_KEY` to the generated server files. Transfer only the public CA
+to the phone, verify its fingerprint over a trusted channel, and install it as
+a user CA before opening the HTTPS preview. Do not bypass certificate warnings.
+Trusting a CA permits it to issue other certificates, so keep the disposable CA
+key private, use it only for this preview, and remove its trust from the phone
+afterward. Move the generated directory to the Trash when the preview ends.
+Never use production keys. The preview does not change the installed service
+or its certificates.
+
+## Config
+
+`~/.config/infinitary-remote/config.json` (`INFINITARY_REMOTE_CONFIG` names another folder):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `login` | none | The one Tailscale login accepted, such as `you@github`. Without it the tailnet is refused. |
+| `port` | `8443` | HTTPS port. |
+| `lan` | `false` | Also serve the local network. |
+| `lanCertificate` | unset | Absolute path to a PEM server certificate for the stable LAN address. |
+| `lanCertificateKey` | unset | Absolute path to the matching PEM private key; configure with `lanCertificate`. |
+| `command` | the one inside `/Applications/Infinitary.app` | Path of `infinitary-axi`. |
+| `tailscale` | `/usr/local/bin/tailscale` | Path of the Tailscale command. |
+
+## Who gets in
+
+- A program on the Mac never does.
+- Over Tailscale: a device signed in with `login`, not tagged. Open `https://<the Mac's tailnet name>:8443`.
+  The server fetches the certificate with `tailscale cert` (HTTPS Certificates must be on in the Tailscale admin console) and renews it daily.
+- On the local network, only with `"lan": true`: a device in the same IPv4 subnet that has typed the key once. Open `https://<the Mac's LAN address>:8443`.
+  The server writes the key to `lan-key` in the config folder on first start.
+  By default the certificate is self-signed and the browser warns. For a trusted installed app, configure a CA-signed certificate as described above; do not bypass certificate warnings.
+  To sign every device out, delete `lan-key` and restart.
+
+Every device signed in with your Tailscale login counts as you, including a server you can reach from the Mac over SSH.
+
+The log names refusals and error codes, never card words or the key.
+
+## Check
+
+```sh
+pnpm check
+```
+
+Tests run against `test/standin/infinitary-axi.mjs`, since the real command refuses automated agents.
+
+### Phone latency lab (development only)
+
+```sh
+pnpm exec playwright install chromium
+lab/run.sh
+```
+
+Taps a card button in a phone-sized headless Chromium against this server and the stand-in, and fails unless the next card is painted within 200 ms of the tap (median of 12). Each `infinitary-axi` call first pays a scratch copy of the launcher's shell, curl TLS and caller check (`lsof`, `ps`), as the installed app does. It never touches the installed app or real cards. `TRIALS`, `CPU` (throttle factor) and `RTT` (ms) tune it.
+
+The card list and task board are served from memory while a page listens, and refreshed when the watch loop reports a change or a press changes them; with no page listening every read goes to `infinitary-axi`. The page reads the card a press would bring up ahead of time and shows it as soon as the app confirms the press.
+
+### Trusted HTTPS browser checks (development only)
+
+Use the standalone Firefox test runner for local preview checks, not the installed Remote or a signed-in browser. It needs OpenSSL 3 or newer and NSS `certutil` on `PATH` (Homebrew packages `openssl` and `nss` on macOS).
+
+```sh
+pnpm exec playwright install firefox
+pnpm check:preview-browser
+```
+
+The browser journey is separate from `pnpm check` because it requires the downloaded browser. Set `PLAYWRIGHT_BROWSERS_PATH` to an absolute scratch directory for both commands if the browser download itself should be disposable.
+
+`test/support/preview-browser.ts` exports `withTrustedPreview(async ({ certFile, keyFile, browser }) => { ... })`. Inside that callback, serve the **stand-in** app on `127.0.0.1` using the supplied PEM files, navigate a page from `browser` to its HTTPS URL, and stop the server before returning. Keep the callback and port alive across preview reloads or server restarts. Do not use this helper with the production service, real card data, other hosts or a user's browser profile.
+
+Each run issues a one-day certificate valid only for `127.0.0.1` and imports its CA only into a new Firefox NSS profile. It discards the CA signing key after issuance, verifies certificates normally, and closes the browser and removes the scratch directory when the callback ends, including on errors. The browser check loads the Remote fixture over HTTPS and verifies that a fresh profile refuses the same certificate and that a wrong hostname remains refused. Nothing needs to be installed into the macOS Keychain, the system trust store or a phone.
+
+## Copied from Infinitary
+
+`public/vendor/` holds Infinitary's design tokens and card body styles, and `public/fonts/` its two faces.
+Their licenses are in `public/vendor/NOTICE.md`. The app icons are resized from Infinitary's iPhone icon under the same MIT notice. The locally served htmx 4 library uses the 0BSD license; the package includes its license.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The copied files keep their own licenses.

@@ -1,0 +1,416 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { getCookie, setCookie } from "hono/cookie";
+import { streamSSE } from "hono/streaming";
+import type { Decision } from "./access.ts";
+import { type Axi, AxiFailure, type Card, isId, versionOf } from "./axi.ts";
+import { activityFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment } from "./pages.ts";
+import { MAX_PICTURE_CHARS, MAX_PICTURES, pictures } from "./pictures.ts";
+import { liveFeed } from "./live.ts";
+import { withMemory } from "./memory.ts";
+
+const SESSION = "__Host-axr";
+const REPEAT_MS = 60_000;
+/** The longest message the app takes (`PhoneLimits.text`), and the longest reply with photos. */
+const SAY_CHARS = 20_000;
+const REPLY_CHARS = 4_000;
+const BODY_BYTES = MAX_PICTURES * MAX_PICTURE_CHARS + 128 * 1024;
+const VERSION = /^[A-Za-z0-9_-]*\/[A-Za-z0-9_-]*$/;
+const TASK_KEY = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
+
+const POLICY = [
+  "default-src 'none'",
+  "script-src 'self'",
+  // Card drawings are painted with style attributes.
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self'",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "manifest-src 'self'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+// Read once and kept: the page HTML is fixed when the process starts, so a public
+// file read later (after a checkout moves) would pair old HTML with new scripts.
+const kept = new Map<string, Buffer<ArrayBuffer>>();
+const file = (name: string) => {
+  let bytes = kept.get(name);
+  if (!bytes) kept.set(name, (bytes = readFileSync(new URL(`../public/${name}`, import.meta.url))));
+  return bytes;
+};
+const asset = (name: string) => file(name).toString("utf8");
+const STYLES = ["vendor/tokens.css", "vendor/fonts.css", "vendor/card.css", "app.css"];
+for (const name of [...STYLES, "app.js"]) file(name);
+const FONTS = new Set(
+  ["spacegrotesk", "jetbrainsmono-normal", "jetbrainsmono-italic"].flatMap((face) => [
+    `${face}-latin.woff2`,
+    `${face}-latin-ext.woff2`,
+  ]),
+);
+
+/**
+ * The Mac's stack order (Infinitary's `compareStack`): highest priority first, then oldest
+ * first, so a new card goes last and a revision, which keeps its creation time, keeps its
+ * place. Put-aside cards wait apart, newest first, as the Mac's list folds them.
+ */
+function stage(cards: Card[], keys: Map<string, string> = new Map()) {
+  const stacked = cards.toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  // The list draws a row from these alone, so no card body is read for it.
+  const row = (card: Card) => ({
+    id: card.id,
+    version: versionOf(card),
+    title: card.title,
+    at: card.createdAt ?? 0,
+    kind: kindOf(card),
+    ...(card.taskId && keys.has(card.taskId) ? { taskKey: keys.get(card.taskId) } : {}),
+    ...(card.holdsPlace ? { holdsPlace: true } : {}),
+  });
+  return {
+    cards: stacked.filter((card) => !card.minimized).map(row),
+    aside: cards.filter((card) => card.minimized).toSorted((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)).map(row),
+  };
+}
+
+export type Options = {
+  axi: Axi;
+  /** Answers who is asking; `signedIn` says whether the request holds the key's session. */
+  gate: (c: Context, signedIn: boolean) => Promise<Decision>;
+  lanKey: string;
+  log?: (line: string) => void;
+};
+
+export function sameKey(typed: string, key: string): boolean {
+  const plain = (value: string) => Buffer.from(value.replace(/[^a-z0-9]/gi, "").toLowerCase());
+  const a = plain(typed);
+  const b = plain(key);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options) {
+  const token = randomBytes(24).toString("base64url");
+  // Derived from the key, so a restart keeps devices signed in and a new key signs them out.
+  const session = createHmac("sha256", lanKey).update("infinitary-remote session").digest("base64url");
+  const pressed = new Map<string, number>();
+  const live = liveFeed(direct);
+  const axi = withMemory(direct, live);
+  const app = new Hono();
+
+  const words = (failure: unknown): { message: string; code: string } => {
+    if (!(failure instanceof AxiFailure)) return { message: "infinitary-remote failed", code: "FAILED" };
+    if (failure.code === "NO_CHANNEL") return { message: "Infinitary is closed on the Mac", code: failure.code };
+    return { message: failure.message, code: failure.code };
+  };
+  const isVersion = (version: unknown): version is string =>
+    // Without a version the app cannot refuse a press on a redrawn card.
+    typeof version === "string" && VERSION.test(version) && version !== "/" && !version.startsWith("-");
+
+  /** A press the page sends twice within a minute reaches Infinitary once; a refused one may be retried. */
+  async function once(c: Context, press: string[], deliver: () => Promise<object>) {
+    const key = JSON.stringify(press);
+    const now = Date.now();
+    for (const [one, at] of pressed) if (now - at >= REPEAT_MS) pressed.delete(one);
+    if (pressed.has(key)) return c.json({ repeated: true });
+    pressed.set(key, now);
+    try {
+      return c.json(await deliver());
+    } catch (failure) {
+      pressed.delete(key);
+      throw failure;
+    }
+  }
+  const send = (c: Context, title: string, content: string, status: 200 | 401 | 404 | 502 = 200) =>
+    c.html(page(title, token, content), status);
+
+  app.use(async (c, next) => {
+    c.header("Content-Security-Policy", POLICY);
+    c.header("Referrer-Policy", "same-origin");
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Cache-Control", "no-store");
+
+    const cookie = getCookie(c, SESSION) ?? "";
+    const signedIn = cookie.length === session.length && timingSafeEqual(Buffer.from(cookie), Buffer.from(session));
+    const decision = await gate(c, signedIn);
+    const path = c.req.path;
+    const open = path === "/signin" || path === "/app.css" || path === "/app.js" || path === "/manifest.webmanifest" || /^\/icons\/(180|192|512)\.png$/.test(path) || path === "/htmx.js" || path === "/hx-sse.js";
+    if (!decision.allow && !(decision.signIn && open)) {
+      if (decision.signIn && c.req.method === "GET" && path === "/") return c.redirect("/signin");
+      log(`refused ${c.req.method}: ${decision.reason}`);
+      return c.text(`Refused: ${decision.reason}.`, decision.signIn ? 401 : 403);
+    }
+    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+      // The tailnet identity travels with any request the device makes, so a
+      // change also proves it came from a page this server drew.
+      const host = c.req.header("host") ?? "";
+      if (c.req.header("origin") !== `https://${host}`) return c.text("Refused: another site.", 403);
+      const given =
+        c.req.header("x-axr-token") ?? (path === "/signin" ? String((await c.req.parseBody()).token ?? "") : "");
+      if (given !== token) return c.json({ error: "This page is old. Reload it.", code: "STALE_PAGE" }, 403);
+    }
+    await next();
+  });
+
+  app.get("/manifest.webmanifest", (c) => c.json({
+    name: "Remote for Infinitary (unofficial)", short_name: "Remote", start_url: "/",
+    display: "standalone", display_override: ["fullscreen", "standalone"],
+    background_color: "#070a12", theme_color: "#070a12",
+    icons: [180, 192, 512].map((size) => ({ src: `/icons/${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),
+  }, 200, { "Content-Type": "application/manifest+json" }));
+  app.get("/icons/:size", (c) => {
+    const size = c.req.param("size");
+    if (!["180.png", "192.png", "512.png"].includes(size)) return c.notFound();
+    return c.body(file(`icons/${size}`), 200, { "Content-Type": "image/png" });
+  });
+  app.get("/htmx.js", (c) => c.body(readFileSync(new URL("../node_modules/htmx.org/dist/htmx.min.js", import.meta.url)), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
+  app.get("/hx-sse.js", (c) => c.body(readFileSync(new URL("../node_modules/htmx.org/dist/ext/hx-sse.min.js", import.meta.url)), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
+
+  app.get("/app.css", (c) =>
+    c.body(STYLES.map(asset).join("\n"), 200, { "Content-Type": "text/css; charset=utf-8" }),
+  );
+  app.get("/app.js", (c) => c.body(asset("app.js"), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
+  app.get("/fonts/:name", (c) => {
+    const name = c.req.param("name");
+    if (!FONTS.has(name)) return c.notFound();
+    return c.body(file(`fonts/${name}`), 200, { "Content-Type": "font/woff2", "Cache-Control": "max-age=31536000" });
+  });
+
+  app.get("/signin", (c) => send(c, "Sign in", signInPage(token, false)));
+  app.post("/signin", async (c) => {
+    if (!sameKey(String((await c.req.parseBody()).key ?? ""), lanKey))
+      return send(c, "Sign in", signInPage(token, true), 401);
+    setCookie(c, SESSION, session, {
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Strict",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+    return c.redirect("/", 303);
+  });
+
+  /** The card with the task key its head names; a first mate card has none. */
+  async function drawn(card: Card): Promise<string> {
+    const [board, thread] = await Promise.all([axi.board(), axi.thread(card.id)]);
+    return cardFragment(card, board.tasks.find((task) => task.id === card.taskId)?.key, thread);
+  }
+  const find = async (id: string) => (isId(id) ? (await axi.cards()).find((one) => one.id === id) : undefined);
+
+  const taskKeys = async () => new Map((await axi.board()).tasks.map((task) => [task.id, task.key]));
+
+  async function home(c: Context, wanted?: string) {
+    let cards: Card[];
+    try {
+      cards = await axi.cards();
+    } catch (failure) {
+      if (!(failure instanceof AxiFailure) || failure.code !== "NO_CHANNEL") throw failure;
+      // The page still opens, saying the Mac app is out of reach.
+      return send(c, "Home", homePage(undefined, ""), 502);
+    }
+    const now = stage(cards, await taskKeys());
+    const first = wanted === undefined ? now.cards[0]?.id : wanted;
+    const card = cards.find((one) => one.id === first);
+    if (wanted !== undefined && !card) return send(c, "Card closed", messagePage("This card is not open any more"), 404);
+    return send(c, card?.title ?? "Home", homePage(now, card ? await drawn(card) : ""));
+  }
+
+  app.get("/", (c) => home(c));
+  app.get("/cards/:id", (c) => home(c, c.req.param("id")));
+  app.get("/home", async (c) => c.json(stage(await axi.cards(), await taskKeys())));
+  app.get("/cards/:id/fragment", async (c) => {
+    const card = await find(c.req.param("id"));
+    return card ? c.html(await drawn(card)) : c.notFound();
+  });
+  app.get("/cards/:id/thread", async (c) => {
+    const card = await find(c.req.param("id"));
+    return card ? c.html(threadFragment(await axi.thread(card.id))) : c.notFound();
+  });
+
+  let talkDrawing: Promise<string> | undefined;
+  function drawTalk(): Promise<string> {
+    if (!talkDrawing) talkDrawing = Promise.all([axi.lastTurn(), axi.busy()]).then(([turn, busy]) => talkFragment(turn, busy)).finally(() => { talkDrawing = undefined; });
+    return talkDrawing;
+  }
+  app.get("/talk/fragment", async (c) => c.html(await drawTalk()));
+  app.get("/talk", async (c) => {
+    const [turn, busy] = await Promise.all([axi.lastTurn(), axi.busy()]);
+    // Oldest first, as they are drawn above the message box.
+    const rounds = [turn?.previous, turn].flatMap((one) =>
+      one ? [{ you: one.words ?? one.you, reply: one.reply?.text ?? null, problem: one.reply?.problem === true }] : [],
+    );
+    return c.json({ rounds, busy });
+  });
+  app.get("/fragments/conversation", async (c) => {
+    const pages = Math.max(1, Number.parseInt(c.req.query("pages") ?? "1", 10) || 1);
+    const first = await axi.rounds(undefined);
+    const rounds = [...first.rounds];
+    let more = first.more;
+    for (let index = 1; index < pages && more && rounds.length; index++) {
+      const last = rounds.at(-1)!;
+      const next = await axi.rounds({ at: last.at, id: last.id });
+      rounds.push(...next.rounds);
+      more = next.more;
+      if (!next.rounds.length) break;
+    }
+    const cards = stage(await axi.cards());
+    return c.html(conversationFragment(rounds, [...cards.cards, ...cards.aside].toSorted((a, b) => a.at - b.at), c.req.query("segment") === "cards", more));
+  });
+  app.get("/conversation", async (c) => {
+    const at = Number(c.req.query("at"));
+    const id = c.req.query("id");
+    return c.json(await axi.rounds(at && id ? { at, id } : undefined));
+  });
+  app.get("/fragments/pager", (c) => {
+    const number = (name: string) => Math.max(-1, Math.min(5000, Number.parseInt(c.req.query(name) ?? "-1", 10) || 0));
+    return c.html(pagerFragment(number("at"), number("count"), number("aside"), number("unread"), number("ahead")));
+  });
+  app.get("/fragments/activity", async (c) => c.html(activityFragment((await axi.feed()).toSorted((a, b) => b.at - a.at).slice(0, 200).toReversed())));
+  app.get("/fragments/tasks", async (c) => {
+    const [tasks, board] = await Promise.all([axi.tasks(), axi.board()]);
+    const projects = new Map(board.projects.map((project) => [project.key, project.name]));
+    return c.html(tasksFragment(tasks.map((task) => ({ ...task, project: projects.get(task.key.replace(/-\d+$/, "")) ?? "" }))));
+  });
+  app.get("/fragments/tasks/:key", async (c) => {
+    const key = c.req.param("key");
+    return TASK_KEY.test(key) ? c.html(recordFragment(await axi.task(key))) : c.notFound();
+  });
+  app.get("/activity", async (c) => {
+    if (c.req.header("accept")?.includes("text/html")) return home(c);
+    const lines = await axi.feed();
+    return c.json(lines.toSorted((a, b) => b.at - a.at).slice(0, 200));
+  });
+  app.get("/tasks", async (c) => {
+    if (c.req.header("accept")?.includes("text/html")) return home(c);
+    const [tasks, board] = await Promise.all([axi.tasks(), axi.board()]);
+    const projects = new Map(board.projects.map((project) => [project.key, project.name]));
+    return c.json(
+      tasks.map((task) => ({ ...task, project: projects.get(task.key.replace(/-\d+$/, "")) ?? "" })),
+    );
+  });
+  app.get("/tasks/:key", async (c) => {
+    const key = c.req.param("key");
+    return TASK_KEY.test(key) ? c.json(await axi.task(key)) : c.notFound();
+  });
+
+  app.get("/pictures/:name", async (c) => {
+    const name = c.req.param("name");
+    if (!/^[A-Za-z0-9_-]+\.(png|jpe?g|webp|gif)$/.test(name) || name.startsWith("-")) return c.notFound();
+    const picture = await axi.picture(name);
+    if (!picture.contentType.startsWith("image/")) return c.notFound();
+    return c.body(Buffer.from(picture.data, "base64"), 200, { "Content-Type": picture.contentType });
+  });
+
+  app.post("/cards/:id/act", async (c) => {
+    const id = c.req.param("id");
+    const { action, version, answers } = await c.req.json<{ action: unknown; version: unknown; answers: unknown }>();
+    const pairs = Array.isArray(answers) ? answers : [];
+    if (
+      !isId(id) ||
+      !isId(action) ||
+      !isVersion(version) ||
+      !pairs.every(
+        (one) => Array.isArray(one) && typeof one[0] === "string" && /^[^=]+$/.test(one[0]) && typeof one[1] === "string",
+      )
+    )
+      return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
+    return once(c, [id, version, action], () => axi.act(id, action, version, pairs as [string, string][]));
+  });
+
+  app.post("/cards/:id/done", async (c) => {
+    const id = c.req.param("id");
+    const { version, text } = await c.req.json<{ version: unknown; text: unknown }>();
+    if (!isId(id) || !isVersion(version) || typeof text !== "string" || text.length > REPLY_CHARS)
+      return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
+    const [offerId, lifecycleId] = version.split("/");
+    return once(c, [id, version, "note-done"], async () => {
+      await axi.noteDone(id, { ...(offerId ? { offerId } : {}), ...(lifecycleId ? { lifecycleId } : {}) }, text.trim());
+      return {};
+    });
+  });
+
+  const limit = bodyLimit({
+    maxSize: BODY_BYTES,
+    onError: (c) => c.json({ error: "Those photos are too large.", code: "TOO_LARGE" }, 413),
+  });
+  const badPictures = { error: "Send at most 4 photos, PNG, JPEG, GIF or WebP, each under 5.6 MB.", code: "BAD_PHOTO" };
+
+  app.post("/cards/:id/reply", limit, async (c) => {
+    const id = c.req.param("id");
+    const { text, images } = await c.req.json<{ text: unknown; images?: unknown }>();
+    const photos = pictures(images);
+    if (!photos) return c.json(badPictures, 400);
+    if (!isId(id) || typeof text !== "string" || (!text.trim() && !photos.length))
+      return c.json({ error: "Write your reply first.", code: "BAD_REPLY" }, 400);
+    if (photos.length && text.trim().length > REPLY_CHARS)
+      return c.json({ error: "A reply with photos takes 4,000 characters.", code: "BAD_REPLY" }, 400);
+    if (photos.length) await axi.replyWithPictures(id, text.trim(), photos);
+    else await axi.reply(id, text.trim());
+    return c.json({});
+  });
+
+  app.post("/cards/:id/aside", async (c) => {
+    const id = c.req.param("id");
+    const { aside } = await c.req.json<{ aside: unknown }>();
+    if (!isId(id) || typeof aside !== "boolean") return c.json({ error: "No such card.", code: "BAD_ASIDE" }, 400);
+    await axi.setAside(id, aside);
+    return c.json({});
+  });
+
+  app.post("/say", limit, async (c) => {
+    const { text, images, card } = await c.req.json<{ text: unknown; images?: unknown; card?: unknown }>();
+    const photos = pictures(images);
+    if (!photos) return c.json(badPictures, 400);
+    const words = typeof text === "string" ? text.trim() : "";
+    if ((!words && !photos.length) || words.length > SAY_CHARS || (card !== undefined && !isId(card)))
+      return c.json({ error: "Write your message first, at most 20,000 characters.", code: "BAD_MESSAGE" }, 400);
+    if (photos.length) await axi.converse(words, photos, card);
+    else await axi.say(words, card);
+    return c.json({});
+  });
+
+  app.get("/events", (c) =>
+    streamSSE(c, async (stream) => {
+      let talkDirty = false;
+      let talking = false;
+      async function sendTalk() {
+        talkDirty = true;
+        if (talking) return;
+        talking = true;
+        try {
+          while (talkDirty && !stream.aborted) {
+            talkDirty = false;
+            const data = await drawTalk();
+            await stream.writeSSE({ event: "talk", data });
+          }
+        } catch {
+          await stream.writeSSE({ event: "closed", data: "" });
+        } finally {
+          talking = false;
+        }
+      }
+      const write = (event: string) => {
+        if (event === "talk") void sendTalk();
+        else void stream.writeSSE({ event, data: "" });
+      };
+      const unsubscribe = live.subscribe(write);
+      // A quiet line is cut by phones and routers; the ping keeps it.
+      const ping = setInterval(write, 20_000, "ping");
+      await new Promise<void>((resolve) => stream.onAbort(resolve));
+      clearInterval(ping);
+      unsubscribe();
+    }),
+  );
+
+  app.onError((failure, c) => {
+    const { message, code } = words(failure);
+    // Codes only: a refusal's words can quote the card.
+    log(`failed ${c.req.method}: ${failure instanceof AxiFailure ? code : failure.name}`);
+    if (c.req.method === "GET" && c.req.header("accept")?.includes("text/html"))
+      return send(c, message, messagePage(message), 502);
+    return c.json({ error: message, code }, 502);
+  });
+
+  return { app, token, stop: live.stop };
+}

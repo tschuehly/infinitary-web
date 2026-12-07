@@ -1,0 +1,87 @@
+/** One `watch` loop shared by every open page, running only while a page listens. */
+import { setTimeout as pause } from "node:timers/promises";
+import type { Axi, Watched } from "./axi.ts";
+
+/** What a page should read again: its cards, the conversation, or tasks and Activity. */
+export type LiveEvent = "cards" | "thread" | "talk" | "work" | "closed";
+const SYNC: LiveEvent[] = ["cards", "thread", "talk", "work"];
+
+type Changes = NonNullable<Watched["changes"]>;
+
+/** `inf:event` also streams every word the crew writes; only these say a view is old. */
+const TALK = /"type":"(user_turn|firstmate_reply|firstmate_state)"/;
+const WORK = /"type":"(task_[a-z_]+|firstmate_note)"/;
+
+function eventsOf(changes: Changes): LiveEvent[] {
+  const events = new Set<LiveEvent>();
+  for (const { channel, summary = "" } of changes) {
+    if (channel === "inf:cards:thread") events.add("thread");
+    else if (channel === "inf:cards") events.add("cards");
+    else if (TALK.test(summary)) events.add("talk");
+    else if (WORK.test(summary)) events.add("work");
+  }
+  return [...events];
+}
+
+export function liveFeed(axi: Axi) {
+  const listeners = new Set<(event: LiveEvent) => void>();
+  /** Hear every event without keeping the loop alive. */
+  const taps = new Set<(event: LiveEvent) => void>();
+  let running: AbortController | undefined;
+
+  async function loop(signal: AbortSignal) {
+    let cursor: Watched["cursor"];
+    while (!signal.aborted) {
+      let events: LiveEvent[] = [];
+      let wait = 0;
+      try {
+        const answer = await axi.watch(cursor, signal);
+        // Without a cursor, or after the app restarted, changes may have been missed.
+        const missed = cursor === undefined || answer.reloaded === true;
+        cursor = answer.cursor;
+        events = missed ? SYNC : eventsOf(answer.changes ?? []);
+        // A working crew changes something many times a second; gather it before asking again.
+        if (!missed && answer.changes?.length) wait = 500;
+      } catch {
+        if (signal.aborted) return;
+        cursor = undefined;
+        events = ["closed"];
+        wait = 3000;
+      }
+      if (signal.aborted) return;
+      for (const event of events) for (const listener of [...taps, ...listeners]) listener(event);
+      if (wait) await pause(wait, undefined, { signal }).catch(() => {});
+    }
+  }
+
+  const stop = () => {
+    running?.abort();
+    running = undefined;
+    // Nothing watches now, so nothing will say what changed meanwhile.
+    for (const tap of taps) tap("closed");
+  };
+
+  return {
+    subscribe(listener: (event: LiveEvent) => void): () => void {
+      listeners.add(listener);
+      if (!running) {
+        running = new AbortController();
+        void loop(running.signal);
+      } else {
+        // A reconnecting phone cannot replay events sent while another page kept the watch alive.
+        for (const event of SYNC) listener(event);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) stop();
+      };
+    },
+    stop,
+    /** Whether the loop runs, so changes reach `tap` listeners. */
+    watching: () => running !== undefined,
+    tap(listener: (event: LiveEvent) => void): () => void {
+      taps.add(listener);
+      return () => taps.delete(listener);
+    },
+  };
+}
