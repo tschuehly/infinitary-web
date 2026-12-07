@@ -773,15 +773,26 @@ const rounds = new Map();
 let more = false;
 let reading = false;
 let conversationPages = 1;
+let conversationRevision = 0;
+let scrollConversationToEnd = false;
 
-async function readConversationHTML(keepPlace = false) {
+async function readConversationHTML(keepPlace = false, toEnd = false) {
   const box = sheet.querySelector(".sheet-body");
+  // Keep conversation fetches on their own replace queue so opens and tab switches cancel stale fetches instead of resolving early behind document.body.
+  box.setAttribute("hx-sync", "this:replace");
+  const revision = ++conversationRevision;
+  const activeSegment = segment;
+  if (toEnd) scrollConversationToEnd = true;
   const fromEnd = box.scrollHeight - box.scrollTop;
   const atEnd = fromEnd - box.clientHeight < 40;
-  await htmx.ajax("GET", `/fragments/conversation?segment=${segment}&pages=${conversationPages}`, { target: box, swap: "innerMorph" });
+  await htmx.ajax("GET", `/fragments/conversation?segment=${activeSegment}&pages=${conversationPages}`, { source: box, target: box, swap: "innerMorph" });
+  if (revision !== conversationRevision) return;
   more = box.querySelector("[data-cv-more]")?.dataset.cvMore === "true";
+  const goEnd = scrollConversationToEnd || (!keepPlace && atEnd);
+  scrollConversationToEnd = false;
   // Cards reads older rows in below Waiting on you, so holding the distance from the end would scroll that group away.
-  if (keepPlace ? segment === "all" : atEnd) box.scrollTop = keepPlace ? box.scrollHeight - fromEnd : box.scrollHeight;
+  if (goEnd) box.scrollTop = box.scrollHeight;
+  else if (keepPlace && activeSegment === "all") box.scrollTop = box.scrollHeight - fromEnd;
 }
 
 let talkMarkup;
@@ -836,10 +847,10 @@ async function readTalk() {
   if (revision === talkRevision) applyTalk(html);
 }
 
-async function readRounds(before) {
+async function readRounds(before, toEnd = false) {
   if (window.htmx) {
     if (before) conversationPages++;
-    await readConversationHTML(Boolean(before));
+    await readConversationHTML(Boolean(before), toEnd);
     return;
   }
   const query = before ? `?at=${before.at}&id=${encodeURIComponent(before.id)}` : "";
@@ -847,7 +858,7 @@ async function readRounds(before) {
   // Only the first and the older pages say whether anything lies further back.
   if (before || !rounds.size) more = answer.more;
   for (const round of answer.rounds) rounds.set(round.id, round);
-  drawConversation(before !== undefined);
+  drawConversation(before !== undefined, toEnd);
 }
 
 const newestFirst = () => [...rounds.values()].sort((a, b) => b.at - a.at);
@@ -904,14 +915,18 @@ function cardsView() {
   return parts;
 }
 
-function drawConversation(keepPlace) {
-  if (window.htmx) return readConversationHTML(Boolean(keepPlace)).catch(failed);
+function drawConversation(keepPlace, toEnd = false) {
+  if (window.htmx) return readConversationHTML(Boolean(keepPlace), toEnd).catch(failed);
   const box = sheet.querySelector(".sheet-body");
+  if (toEnd) scrollConversationToEnd = true;
   const fromEnd = box.scrollHeight - box.scrollTop;
   const atEnd = fromEnd - box.clientHeight < 40;
   box.replaceChildren(...(segment === "all" ? everything() : cardsView()));
   if (!box.childNodes.length) box.append(el("p", "empty", "Nothing said yet."));
-  if (keepPlace ? segment === "all" : atEnd) box.scrollTop = keepPlace ? box.scrollHeight - fromEnd : box.scrollHeight;
+  const goEnd = scrollConversationToEnd || (!keepPlace && atEnd);
+  scrollConversationToEnd = false;
+  if (goEnd) box.scrollTop = box.scrollHeight;
+  else if (keepPlace && segment === "all") box.scrollTop = box.scrollHeight - fromEnd;
 }
 
 async function earlier() {
@@ -933,10 +948,8 @@ async function earlier() {
 async function openConversation() {
   conversationPages = 1;
   sheet.showModal();
-  const box = sheet.querySelector(".sheet-body");
   try {
-    await readRounds();
-    box.scrollTop = box.scrollHeight;
+    await readRounds(undefined, true);
   } catch (failure) {
     sheet.close();
     failed(failure);
@@ -1148,8 +1161,7 @@ if (root) {
     else if (data.cv) {
       segment = data.cv;
       for (const one of sheet.querySelectorAll("[data-cv]")) one.setAttribute("aria-pressed", String(one === button));
-      const box = sheet.querySelector(".sheet-body");
-      Promise.resolve(drawConversation()).then(() => (box.scrollTop = box.scrollHeight));
+      drawConversation(false, true);
     } else if (data.openCard) {
       sheet.close();
       listing = false;

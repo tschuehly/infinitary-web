@@ -294,3 +294,137 @@ test("the list returns, lit on the row the Mac would bring up, when the card ope
   assert.equal($("#axr-list .row.lit")!.dataset.row, "card-3-new");
   assert.equal($("#axr-list-switch")!.textContent, "2 cards");
 });
+
+// Opening or switching to the conversation's Cards tab scrolls to the newest card at the bottom, like Everything.
+test("opening or switching to the Cards tab scrolls to the newest card at the bottom, even while another fetch is in flight", async (t) => {
+  const world = setUp();
+  const base = sampleState();
+  const now = 1796509900000;
+  // Fourteen waiting cards and four answered cards so Cards is taller than Everything's four rounds.
+  world.write({
+    ...base,
+    cards: Array.from({ length: 14 }, (_, index) => ({
+      ...base.cards[0]!,
+      id: `wait-${index + 1}`,
+      title: `Waiting card ${index + 1} of 14`,
+      createdAt: now - (14 - index) * 3_600_000,
+    })),
+    rounds: Array.from({ length: 4 }, (_, index) => {
+      const n = 4 - index;
+      return {
+        kind: "choice",
+        id: `round-card-${n}`,
+        at: now - index * 3_600_000,
+        card: { id: `answered-${n}`, title: `Answered card ${n} of 4`, presentation: "decision", taskKey: "DEMO-11" },
+        label: "Approve",
+      };
+    }),
+  });
+  const html = await (await world.app.request("/", { headers: { accept: "text/html" } })).text();
+  const htmxScript = await (await world.app.request("/htmx.js")).text();
+  const dom = new JSDOM(html, { url: "https://mac:8443/", runScripts: "outside-only" });
+  const { window } = dom;
+  t.after(() => window.close());
+
+  const pending = new Map<string, () => void>();
+  const hold = (match: string) => new Promise<void>((resolve) => pending.set(match, resolve));
+  const release = (match: string) => {
+    const go = pending.get(match);
+    pending.delete(match);
+    go?.();
+  };
+  let holdNext = "";
+  const heard = new Map<string, () => void>();
+  Object.assign(window, {
+    fetch: async (path: string, init?: RequestInit) => {
+      const target = String(path);
+      if (holdNext && target.includes(holdNext)) {
+        const key = holdNext;
+        holdNext = "";
+        await new Promise<void>((resolve, reject) => {
+          const onAbort = () => reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+          if (init?.signal?.aborted) return onAbort();
+          init?.signal?.addEventListener("abort", onAbort, { once: true });
+          hold(key).then(() => {
+            init?.signal?.removeEventListener("abort", onAbort);
+            resolve();
+          });
+        });
+      }
+      return world.app.request(target, {
+        method: init?.method ?? "GET",
+        headers: { host: "mac:8443", origin: "https://mac:8443", ...(init?.headers as Record<string, string>) },
+      });
+    },
+    EventSource: class {
+      addEventListener(name: string, listener: () => void) {
+        heard.set(name, listener);
+      }
+    },
+  });
+  // JSDOM requires the XPath result type argument that browsers default to ANY_TYPE (0), which htmx 4 omits.
+  const evaluate = window.XPathExpression.prototype.evaluate;
+  window.XPathExpression.prototype.evaluate = function (contextNode, type = 0, result = null) {
+    return evaluate.call(this, contextNode, type, result);
+  };
+  window.eval(htmxScript);
+  window.eval(script);
+
+  const $ = (selector: string) => window.document.querySelector<HTMLElement>(selector)!;
+  const dialog = $("#axr-sheet") as HTMLDialogElement;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  const box = dialog.querySelector<HTMLElement>(".sheet-body")!;
+  // JSDOM has no layout engine; derive box geometry from rendered rows with browser-style scrollTop clamping.
+  const VIEWPORT = 400;
+  const ROW = 80;
+  let top = 0;
+  const scrollHeightOf = () => box.querySelectorAll(".tile, .round-block").length * ROW;
+  const maxScrollOf = () => Math.max(0, scrollHeightOf() - VIEWPORT);
+  Object.defineProperties(box, {
+    clientHeight: { get: () => VIEWPORT },
+    scrollHeight: { get: scrollHeightOf },
+    scrollTop: {
+      get: () => Math.min(top, maxScrollOf()),
+      set: (value: number) => { top = Math.max(0, Math.min(Number(value), maxScrollOf())); },
+    },
+  });
+  const until = async (done: () => boolean) => {
+    const from = Date.now();
+    while (!done()) {
+      assert.ok(Date.now() - from < 5000, "the conversation sheet did not finish updating");
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  await until(() => !$("#axr-talk").hidden);
+
+  holdNext = "segment=all";
+  $("#axr-talk-open").click();
+  await until(() => pending.has("segment=all"));
+  $('#axr-sheet [data-cv="cards"]').click();
+  release("segment=all");
+  await until(() => box.querySelectorAll(".tile").length === 18);
+  assert.equal(box.querySelectorAll(".tile .title")[17]!.textContent, "Answered card 4 of 4");
+  assert.equal(box.scrollTop, 18 * ROW - VIEWPORT);
+
+  box.scrollTop = 0;
+  dialog.close();
+  box.replaceChildren();
+  holdNext = "/fragments/tasks";
+  $('[data-tab="tasks"]').click();
+  await until(() => pending.has("/fragments/tasks"));
+  $("#axr-talk-open").click();
+  await until(() => box.querySelectorAll(".tile").length === 18);
+  assert.equal(box.scrollTop, 18 * ROW - VIEWPORT);
+  release("/fragments/tasks");
+
+  box.scrollTop = 100;
+  const current = JSON.parse(readFileSync(world.file, "utf8"));
+  world.write({
+    ...current,
+    cards: [...current.cards, { ...base.cards[0]!, id: "wait-15", title: "Waiting card 15 of 15", createdAt: now + 60_000 }],
+  });
+  heard.get("cards")!();
+  await until(() => box.querySelectorAll(".tile").length === 19);
+  assert.equal(box.scrollTop, 100);
+});
