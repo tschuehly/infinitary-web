@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 // The Android installation plan requires a trusted LAN certificate without changing the existing fallback.
 test("the server presents the configured LAN certificate", { timeout: 10000 }, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "remote-lan-cert-"));
+  const dir = mkdtempSync(join(tmpdir(), "web-lan-cert-"));
   const key = join(dir, "server-key.pem");
   const cert = join(dir, "server.pem");
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", cert], { stdio: "ignore" });
@@ -23,7 +23,7 @@ test("the server presents the configured LAN certificate", { timeout: 10000 }, a
     });
   });
   writeFileSync(join(dir, "config.json"), JSON.stringify({ port, lanCertificate: cert, lanCertificateKey: key, tailscale: "/nonexistent" }));
-  const child = spawn(process.execPath, ["src/main.ts"], { env: { ...process.env, INFINITARY_REMOTE_CONFIG: dir }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["src/main.ts"], { env: { ...process.env, INFINITARY_WEB_CONFIG: dir }, stdio: ["ignore", "pipe", "pipe"] });
   t.after(() => child.kill());
   let error = "";
   child.stderr.on("data", (data) => { error += data; });
@@ -43,9 +43,9 @@ test("the server presents the configured LAN certificate", { timeout: 10000 }, a
 
 // Publishing intent: a fresh install must not open itself to the local network.
 test("without a lan setting the server leaves the local network off", { timeout: 10000 }, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "remote-lan-off-"));
+  const dir = mkdtempSync(join(tmpdir(), "web-lan-off-"));
   writeFileSync(join(dir, "config.json"), JSON.stringify({ port: 0, tailscale: "/nonexistent", command: "/nonexistent" }));
-  const child = spawn(process.execPath, ["src/main.ts"], { env: { ...process.env, INFINITARY_REMOTE_CONFIG: dir }, stdio: ["ignore", "pipe", "ignore"] });
+  const child = spawn(process.execPath, ["src/main.ts"], { env: { ...process.env, INFINITARY_WEB_CONFIG: dir }, stdio: ["ignore", "pipe", "ignore"] });
   t.after(() => child.kill());
   const line = await new Promise<string>((resolve, reject) => {
     let heard = "";

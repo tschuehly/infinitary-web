@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { firefox, type BrowserContext } from "playwright";
 
-const caName = "Disposable Remote Test CA";
+const caName = "Disposable Web Test CA";
 
 export const previewFirefoxPrefs = {
   "security.enterprise_roots.enabled": false,
@@ -42,7 +42,7 @@ export type TrustedPreview = {
 
 /** Only for stand-in previews served on 127.0.0.1. The callback owns the server's lifetime. */
 export async function withTrustedPreview<T>(run: (preview: TrustedPreview) => Promise<T>): Promise<T> {
-  using scratch = mkdtempDisposableSync(join(tmpdir(), "remote-preview-trust-"));
+  using scratch = mkdtempDisposableSync(join(tmpdir(), "web-preview-trust-"));
   const profile = join(scratch.path, "firefox");
   mkdirSync(profile, { mode: 0o700 });
   const certificate = issueCertificate(scratch.path, profile);

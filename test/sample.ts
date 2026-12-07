@@ -39,7 +39,7 @@ export function sampleState() {
       },
     ],
     board: {
-      projects: [{ id: "project-demo", key: "DEMO", name: "infinitary-remote" }],
+      projects: [{ id: "project-demo", key: "DEMO", name: "infinitary-web" }],
       tasks: [
         { id: "task-10", key: "DEMO-10" },
         { id: "task-11", key: "DEMO-11" },
@@ -48,7 +48,7 @@ export function sampleState() {
     tasks: [
       {
         key: "DEMO-10",
-        title: "Plan: make infinitary-remote look like Infinitary",
+        title: "Plan: make infinitary-web look like Infinitary",
         status: "done",
         lane: "done",
         activity: "Done",
@@ -58,7 +58,7 @@ export function sampleState() {
       },
       {
         key: "DEMO-13",
-        title: "infinitary-remote in the iPhone app's look, with first mate chat",
+        title: "infinitary-web in the iPhone app's look, with first mate chat",
         status: "active",
         lane: "working",
         activity: "Working",

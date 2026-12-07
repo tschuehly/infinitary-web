@@ -13,7 +13,7 @@ import { axi } from "./axi.ts";
 import { parseCertificate, tailscale } from "./tailscale.ts";
 
 const run = promisify(execFile);
-const folder = process.env.INFINITARY_REMOTE_CONFIG ?? join(homedir(), ".config", "infinitary-remote");
+const folder = process.env.INFINITARY_WEB_CONFIG ?? join(homedir(), ".config", "infinitary-web");
 mkdirSync(folder, { recursive: true, mode: 0o700 });
 const configFile = join(folder, "config.json");
 
@@ -44,7 +44,7 @@ const certFile = config.lanCertificate ?? join(folder, "lan-cert.pem");
 const certKeyFile = config.lanCertificateKey ?? join(folder, "lan-cert-key.pem");
 if (!config.lanCertificate && (!existsSync(certFile) || !existsSync(certKeyFile)))
   await run("/usr/bin/openssl", [
-    ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "825", "-subj", "/CN=infinitary-remote"],
+    ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "825", "-subj", "/CN=infinitary-web"],
     ...["-keyout", certKeyFile, "-out", certFile],
   ]);
 chmodSync(certKeyFile, 0o600);

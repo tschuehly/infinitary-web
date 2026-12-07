@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 test("approved phone preview gets a separate short-lived CA and IP certificate", () => {
-  const parent = mkdtempSync(join(tmpdir(), "remote-cert-test-"));
+  const parent = mkdtempSync(join(tmpdir(), "web-cert-test-"));
   const output = execFileSync(process.execPath, ["dev/preview-certificate.ts"], {
     env: { ...process.env, PREVIEW_CERT_PARENT: parent, PREVIEW_LAN_ADDRESS: "192.168.1.25" }, encoding: "utf8",
   });

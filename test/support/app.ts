@@ -13,7 +13,7 @@ export const key = "abcd-efgh-jkmn-pqrs";
 
 export function setUp(
   decision: (signedIn: boolean) => Decision = () => ({ allow: true, via: "tailnet" }),
-  folder = mkdtempSync(join(tmpdir(), "infinitary-remote-")),
+  folder = mkdtempSync(join(tmpdir(), "infinitary-web-")),
 ) {
   const file = join(folder, "state.json");
   const write = (state: object) => writeFileSync(file, JSON.stringify(state));

@@ -14,7 +14,7 @@ test("approved preview uses the stand-in and refuses card actions", async (t) =>
   await once(probe, "listening");
   const port = (probe.address() as import("node:net").AddressInfo).port;
   await new Promise<void>((resolve) => probe.close(() => resolve()));
-  const state = join(mkdtempSync(join(tmpdir(), "remote-preview-")), "state.json");
+  const state = join(mkdtempSync(join(tmpdir(), "web-preview-")), "state.json");
   const child = spawn(process.execPath, ["dev/server.ts"], { env: { ...process.env, PREVIEW_STATE: state, PREVIEW_PORT: String(port), PREVIEW_REVISION: "1" }, stdio: ["ignore", "ignore", "inherit", "ipc"] });
   t.after(() => child.kill());
   await once(child, "message");
@@ -33,7 +33,7 @@ test("approved private preview refuses a LAN listener without HTTPS and a separa
     /^(en|eth|wl)/.test(name) ? (addresses ?? []).filter((address) => address.family === "IPv4") : [])[0];
   if (!lan) return t.skip("No wired or Wi-Fi IPv4 interface is available");
   const child = spawn(process.execPath, ["dev/server.ts"], {
-    env: { ...process.env, PREVIEW_STATE: join(mkdtempSync(join(tmpdir(), "remote-preview-")), "state.json"), PREVIEW_LAN_ADDRESS: lan.address, PREVIEW_CERT: "", PREVIEW_CERT_KEY: "", PREVIEW_LAN_KEY_FILE: "" },
+    env: { ...process.env, PREVIEW_STATE: join(mkdtempSync(join(tmpdir(), "web-preview-")), "state.json"), PREVIEW_LAN_ADDRESS: lan.address, PREVIEW_CERT: "", PREVIEW_CERT_KEY: "", PREVIEW_LAN_KEY_FILE: "" },
     stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
   const outcome = await Promise.race([once(child, "exit").then(([code]) => ({ kind: "exit" as const, code })), once(child, "message").then(() => ({ kind: "listening" as const }))]);

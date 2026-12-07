@@ -1,4 +1,4 @@
-# infinitary-remote
+# infinitary-web
 
 **Unofficial. Not made, supported or endorsed by Infinitary Labs.**
 It lets a browser act on your cards with your full authority; read [Who gets in](#who-gets-in) before you run it.
@@ -60,7 +60,7 @@ For an isolated, read-only preview using the test stand-in, choose a disposable
 state file and run:
 
 ```sh
-PREVIEW_STATE=/tmp/infinitary-remote-preview.json pnpm preview:loopback
+PREVIEW_STATE=/tmp/infinitary-web-preview.json pnpm preview:loopback
 ```
 
 Open `http://127.0.0.1:18764/` on the same computer. CSS and JavaScript saves
@@ -95,7 +95,7 @@ or its certificates.
 
 ## Config
 
-`~/.config/infinitary-remote/config.json` (`INFINITARY_REMOTE_CONFIG` names another folder):
+`~/.config/infinitary-web/config.json` (`INFINITARY_WEB_CONFIG` names another folder):
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ The card list and task board are served from memory while a page listens, and re
 
 ### Trusted HTTPS browser checks (development only)
 
-Use the standalone Firefox test runner for local preview checks, not the installed Remote or a signed-in browser. It needs OpenSSL 3 or newer and NSS `certutil` on `PATH` (Homebrew packages `openssl` and `nss` on macOS).
+Use the standalone Firefox test runner for local preview checks, not the installed server or a signed-in browser. It needs OpenSSL 3 or newer and NSS `certutil` on `PATH` (Homebrew packages `openssl` and `nss` on macOS).
 
 ```sh
 pnpm exec playwright install firefox
@@ -153,7 +153,7 @@ The browser journey is separate from `pnpm check` because it requires the downlo
 
 `test/support/preview-browser.ts` exports `withTrustedPreview(async ({ certFile, keyFile, browser }) => { ... })`. Inside that callback, serve the **stand-in** app on `127.0.0.1` using the supplied PEM files, navigate a page from `browser` to its HTTPS URL, and stop the server before returning. Keep the callback and port alive across preview reloads or server restarts. Do not use this helper with the production service, real card data, other hosts or a user's browser profile.
 
-Each run issues a one-day certificate valid only for `127.0.0.1` and imports its CA only into a new Firefox NSS profile. It discards the CA signing key after issuance, verifies certificates normally, and closes the browser and removes the scratch directory when the callback ends, including on errors. The browser check loads the Remote fixture over HTTPS and verifies that a fresh profile refuses the same certificate and that a wrong hostname remains refused. Nothing needs to be installed into the macOS Keychain, the system trust store or a phone.
+Each run issues a one-day certificate valid only for `127.0.0.1` and imports its CA only into a new Firefox NSS profile. It discards the CA signing key after issuance, verifies certificates normally, and closes the browser and removes the scratch directory when the callback ends, including on errors. The browser check loads the web page fixture over HTTPS and verifies that a fresh profile refuses the same certificate and that a wrong hostname remains refused. Nothing needs to be installed into the macOS Keychain, the system trust store or a phone.
 
 ## Copied from Infinitary
 

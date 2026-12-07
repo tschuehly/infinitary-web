@@ -170,7 +170,7 @@ test("an Infinitary with another protocol major is named on the page and receive
   write({ ...sampleState(), protocolVersion: "17.0.0" });
   const page = await app.request("/", { headers: { accept: "text/html" } });
   assert.equal(page.status, 502);
-  assert.match(await page.text(), /protocol 17\.0\.0; infinitary-remote needs 16\.x/);
+  assert.match(await page.text(), /protocol 17\.0\.0; infinitary-web needs 16\.x/);
   const press = await post(`/cards/${ID}/act`, { action: "approve", version: "offer-1/life-1", answers: [] });
   assert.equal(((await press.json()) as { code: string }).code, "WRONG_PROTOCOL");
   assert.deepEqual([...new Set(sent().map((argv) => argv[1]))], ["inf:app:healthcheck"]);

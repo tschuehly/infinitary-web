@@ -155,7 +155,7 @@ test("Activity is read newest first and drawn newest last, and Tasks name their 
   const tasks = (await (await app.request("/tasks")).json()) as { key: string; lane: string; project: string }[];
   assert.deepEqual(
     tasks.map(({ key, lane, project }) => [key, lane, project]),
-    [["DEMO-10", "done", "infinitary-remote"], ["DEMO-13", "working", "infinitary-remote"]],
+    [["DEMO-10", "done", "infinitary-web"], ["DEMO-13", "working", "infinitary-web"]],
   );
   const record = (await (await app.request("/tasks/DEMO-10")).json()) as { outcome: string };
   assert.equal(record.outcome, "Approved and built as one part.");

@@ -132,7 +132,7 @@ export function axi(command: string) {
       const version = String(value?.protocolVersion);
       if (Number.parseInt(version, 10) !== PROTOCOL_MAJOR)
         throw new AxiFailure(
-          `This Infinitary speaks protocol ${version}; infinitary-remote needs ${PROTOCOL_MAJOR}.x. Update the older one.`,
+          `This Infinitary speaks protocol ${version}; infinitary-web needs ${PROTOCOL_MAJOR}.x. Update the older one.`,
           "WRONG_PROTOCOL",
         );
     });
@@ -180,7 +180,7 @@ export function axi(command: string) {
    * argument list is visible to every program and has a length limit.
    */
   async function send<T>(channel: string, values: unknown[]): Promise<T> {
-    const folder = await mkdtemp(join(tmpdir(), "infinitary-remote-"));
+    const folder = await mkdtemp(join(tmpdir(), "infinitary-web-"));
     try {
       const file = join(folder, "input.json");
       await writeFile(file, JSON.stringify(values), { mode: 0o600 });

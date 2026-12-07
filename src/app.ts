@@ -93,14 +93,14 @@ export function sameKey(typed: string, key: string): boolean {
 export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options) {
   const token = randomBytes(24).toString("base64url");
   // Derived from the key, so a restart keeps devices signed in and a new key signs them out.
-  const session = createHmac("sha256", lanKey).update("infinitary-remote session").digest("base64url");
+  const session = createHmac("sha256", lanKey).update("infinitary-web session").digest("base64url");
   const pressed = new Map<string, number>();
   const live = liveFeed(direct);
   const axi = withMemory(direct, live);
   const app = new Hono();
 
   const words = (failure: unknown): { message: string; code: string } => {
-    if (!(failure instanceof AxiFailure)) return { message: "infinitary-remote failed", code: "FAILED" };
+    if (!(failure instanceof AxiFailure)) return { message: "infinitary-web failed", code: "FAILED" };
     if (failure.code === "NO_CHANNEL") return { message: "Infinitary is closed on the Mac", code: failure.code };
     return { message: failure.message, code: failure.code };
   };
@@ -154,7 +154,7 @@ export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options
   });
 
   app.get("/manifest.webmanifest", (c) => c.json({
-    name: "Remote for Infinitary (unofficial)", short_name: "Remote", start_url: "/",
+    name: "Infinitary Web (unofficial)", short_name: "Infinitary Web", start_url: "/",
     display: "standalone", display_override: ["fullscreen", "standalone"],
     background_color: "#070a12", theme_color: "#070a12",
     icons: [180, 192, 512].map((size) => ({ src: `/icons/${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),

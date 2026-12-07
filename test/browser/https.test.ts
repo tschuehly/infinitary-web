@@ -12,7 +12,7 @@ import { previewFirefoxPrefs, withTrustedPreview } from "../support/preview-brow
 
 // The private live-preview task needs genuine HTTPS trust without system trust changes.
 test("only the disposable Firefox profile trusts the preview, and hostname checks stay enabled", { timeout: 30000 }, async () => {
-  using fixture = mkdtempDisposableSync(join(tmpdir(), "remote-browser-fixture-"));
+  using fixture = mkdtempDisposableSync(join(tmpdir(), "web-browser-fixture-"));
   const { app } = setUp(undefined, fixture.path);
   let trustFolder: string | undefined;
   await withTrustedPreview(async ({ certFile, keyFile, browser }) => {
@@ -40,7 +40,7 @@ test("only the disposable Firefox profile trusts the preview, and hostname check
       const response = await page.goto(url);
       assert.equal(response?.status(), 200);
       const details = await response?.securityDetails();
-      assert.equal(details?.issuer, "Disposable Remote Test CA");
+      assert.equal(details?.issuer, "Disposable Web Test CA");
       assert.equal(details?.subjectName, "127.0.0.1");
       const title = sampleState().cards[0]!.title;
       const heading = page.locator("#axr-stage .card").getByText(title, { exact: true });

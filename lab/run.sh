@@ -6,7 +6,7 @@
 # Fails unless the next card is painted within 200 ms of the tap (median).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-LAB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/remote-lab-XXXXXX")
+LAB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/web-lab-XXXXXX")
 export LAB_DIR
 export STANDIN_STATE="$LAB_DIR/state.json"
 export LAB_PORT=${LAB_PORT:-18790}

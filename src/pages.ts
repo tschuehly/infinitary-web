@@ -261,7 +261,7 @@ ${capsule('id="axr-message"', "Message to your first mate", "Give your first mat
 export function signInPage(token: string, wrong: boolean): string {
   return `<main class="plain">
 <h1>Sign in this device</h1>
-<p>Type the key from <code>lan-key</code> in the infinitary-remote config folder on the Mac.</p>
+<p>Type the key from <code>lan-key</code> in the infinitary-web config folder on the Mac.</p>
 ${wrong ? `<p class="note">That key is not right.</p>` : ""}
 <form method="post" action="/signin">
 <input type="hidden" name="token" value="${token}">
