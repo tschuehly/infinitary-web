@@ -10,6 +10,7 @@ import { serve } from "@hono/node-server";
 import { decide, type Interface, plainAddress } from "./access.ts";
 import { createApp } from "./app.ts";
 import { axi } from "./axi.ts";
+import { behindAccess, cloudflareAccess, cloudflareSettings, serveCloudflare } from "./cloudflare.ts";
 import { parseCertificate, tailscale } from "./tailscale.ts";
 
 const run = promisify(execFile);
@@ -17,13 +18,14 @@ const folder = process.env.INFINITARY_WEB_CONFIG ?? join(homedir(), ".config", "
 mkdirSync(folder, { recursive: true, mode: 0o700 });
 const configFile = join(folder, "config.json");
 
-const config: { login?: string; port?: number; command?: string; tailscale?: string; lan?: boolean; lanCertificate?: string; lanCertificateKey?: string } = existsSync(
+const config: { login?: string; port?: number; command?: string; tailscale?: string; lan?: boolean; lanCertificate?: string; lanCertificateKey?: string; cloudflare?: unknown } = existsSync(
   configFile,
 )
   ? JSON.parse(readFileSync(configFile, "utf8"))
   : {};
 const port = config.port ?? 8443;
 const lan = config.lan ?? false;
+const cloudflare = config.cloudflare === undefined ? undefined : cloudflareSettings(config.cloudflare);
 const command = config.command ?? "/Applications/Infinitary.app/Contents/Resources/axi-bin/infinitary-axi";
 const network = tailscale(config.tailscale ?? "/usr/local/bin/tailscale");
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
@@ -78,7 +80,7 @@ const { app } = createApp({
   axi: infinitary,
   lanKey,
   log,
-  async gate(c, signedIn) {
+  gate: behindAccess(async (c, signedIn) => {
     const socket = (c.env as { incoming: import("node:http").IncomingMessage }).incoming.socket;
     const connection = { peer: socket.remoteAddress ?? "", local: socket.localAddress ?? "" };
     const tailnet = await network.self();
@@ -91,7 +93,7 @@ const { app } = createApp({
       lan,
       signedIn,
     });
-  },
+  }),
 });
 
 serve(
@@ -115,3 +117,8 @@ serve(
           log(`local network: https://${one.address}:${port} (key in ${keyFile})`);
   },
 );
+
+if (cloudflare)
+  serveCloudflare(app, cloudflareAccess(cloudflare), cloudflare.port, () =>
+    log(`cloudflare: https://${cloudflare.hostname} (tunnel to http://127.0.0.1:${cloudflare.port})`),
+  );

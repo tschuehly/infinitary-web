@@ -1,6 +1,7 @@
 /**
  * Who may reach the server. Every press carries the owner's full authority, so
- * this is the one place that says yes, and anything it cannot establish is a no.
+ * anything that cannot be established is a no. This is the rule for the tailnet
+ * and the local network; the Cloudflare tunnel's is in cloudflare.ts.
  */
 
 export type Interface = { name: string; address: string; netmask: string; family: "IPv4" | "IPv6" };
@@ -25,7 +26,7 @@ export type Facts = {
 };
 
 export type Decision =
-  | { allow: true; via: "tailnet" | "lan" }
+  | { allow: true; via: "tailnet" | "lan" | "cloudflare" }
   | { allow: false; reason: string; signIn?: true };
 
 /** IPv4 peers of a dual-stack socket arrive mapped into IPv6; link-local ones carry a zone. */

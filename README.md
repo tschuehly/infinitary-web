@@ -51,7 +51,7 @@ pnpm install
 pnpm start
 ```
 
-Nobody gets in until the [config](#config) has a `login` (Tailscale) or `"lan": true` (local network).
+Nobody gets in until the [config](#config) has a `login` (Tailscale), `"lan": true` (local network) or a `cloudflare` block (Cloudflare tunnel).
 
 Start it from your own shell or a login service. `infinitary-axi` refuses to run for programs Infinitary started.
 
@@ -107,16 +107,25 @@ or its certificates.
 | `lanCertificateKey` | unset | Absolute path to the matching PEM private key; configure with `lanCertificate`. |
 | `command` | the one inside `/Applications/Infinitary.app` | Path of `infinitary-axi`. |
 | `tailscale` | `/usr/local/bin/tailscale` | Path of the Tailscale command. |
+| `cloudflare` | unset | Also serve a Cloudflare tunnel; an object with the fields below. A missing field fails startup. |
+| `cloudflare.hostname` | required | The public host name, such as `cards.example.com`. |
+| `cloudflare.team` | required | The Zero Trust team name: `example` for `example.cloudflareaccess.com`. |
+| `cloudflare.aud` | required | The Access application's audience (AUD) tag. |
+| `cloudflare.email` | required | The one email accepted. |
+| `cloudflare.port` | `8480` | Plain HTTP port on `127.0.0.1` that the tunnel points at. |
 
 ## Who gets in
 
-- A program on the Mac never does.
+- A program on the Mac never does just by being on the Mac.
 - Over Tailscale: a device signed in with `login`, not tagged. Open `https://<the Mac's tailnet name>:8443`.
   The server fetches the certificate with `tailscale cert` (HTTPS Certificates must be on in the Tailscale admin console) and renews it daily.
 - On the local network, only with `"lan": true`: a device in the same IPv4 subnet that has typed the key once. Open `https://<the Mac's LAN address>:8443`.
   The server writes the key to `lan-key` in the config folder on first start.
   By default the certificate is self-signed and the browser warns. For a trusted installed app, configure a CA-signed certificate as described above; do not bypass certificate warnings.
   To sign every device out, delete `lan-key` and restart.
+- Through Cloudflare, only with a `cloudflare` block: a browser signed in to your Access application as `email`. Open `https://<hostname>`.
+  The server listens on `127.0.0.1` only and checks the token Access adds to every request: signature, team, application, expiry, email and host name.
+  You set up the tunnel and the Access application yourself. Any browser that passes that sign-in counts as you, one on the Mac included.
 
 Every device signed in with your Tailscale login counts as you, including a server you can reach from the Mac over SSH.
 
