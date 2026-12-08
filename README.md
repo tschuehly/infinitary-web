@@ -11,6 +11,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 
 - Home shows one open card at a time in the Mac's order: oldest first, so a new card goes last and a revised card keeps its place; a card the Mac raises again leads. Pick, press, reply with words or photos. Swipe left for the next card or right for the previous one. Vertical scrolling, interactive fields and sideways-scrolling tables keep their own gestures.
 - A wide drawing shrinks to the screen's width, so all of it shows at once. Pinch to zoom or turn the phone to read small labels.
+- Labels and display numbers a drawing places past its own edges still show: each drawing keeps a little room above and to its right for them.
 - The arrows and the count (`1/5`) sit in the top bar, left of the tabs; the aside count (`2 aside`) sits right of them. They show on Home only.
 - Tap the count to see every card as a list, as on the Mac: a dot for new cards, kind, task key, time and title. The minus puts a card aside and a note's check presses Got it. A row opens its card, and the count then reads Back to list. The page remembers the list or single-card choice on that device.
 - `2 aside` opens the list with the put-aside cards unfolded at its foot; tapping one brings it back and opens it.
@@ -163,7 +164,7 @@ The browser journey is separate from `pnpm check` because it requires the downlo
 
 `test/support/preview-browser.ts` exports `withTrustedPreview(async ({ certFile, keyFile, browser }) => { ... })`. Inside that callback, serve the **stand-in** app on `127.0.0.1` using the supplied PEM files, navigate a page from `browser` to its HTTPS URL, and stop the server before returning. Keep the callback and port alive across preview reloads or server restarts. Do not use this helper with the production service, real card data, other hosts or a user's browser profile.
 
-Each run issues a one-day certificate valid only for `127.0.0.1` and imports its CA only into a new Firefox NSS profile. It discards the CA signing key after issuance, verifies certificates normally, and closes the browser and removes the scratch directory when the callback ends, including on errors. `pnpm check:preview-browser` also checks over plain loopback HTTP that a card's drawing shows its colors and fits a phone's width. The HTTPS check loads the web page fixture over HTTPS and verifies that a fresh profile refuses the same certificate and that a wrong hostname remains refused. Nothing needs to be installed into the macOS Keychain, the system trust store or a phone.
+Each run issues a one-day certificate valid only for `127.0.0.1` and imports its CA only into a new Firefox NSS profile. It discards the CA signing key after issuance, verifies certificates normally, and closes the browser and removes the scratch directory when the callback ends, including on errors. `pnpm check:preview-browser` also checks over plain loopback HTTP that a card's drawing shows its colors and fits a phone's width, and that text it places past its edges shows clear of the paragraph above. The HTTPS check loads the web page fixture over HTTPS and verifies that a fresh profile refuses the same certificate and that a wrong hostname remains refused. Nothing needs to be installed into the macOS Keychain, the system trust store or a phone.
 
 ## Copied from Infinitary
 

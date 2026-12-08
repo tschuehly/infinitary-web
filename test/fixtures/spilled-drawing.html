@@ -1,0 +1,59 @@
+<h3>Today</h3>
+<p>A PDF stops at the photo button's filter; the page and server would refuse it again.</p>
+<figure aria-label="Today a file is blocked at three gates before the Mac">
+<svg viewBox="0 0 750 170" width="100%" role="img">
+  <text x="0" y="22" style="fill:var(--danger);font-size:40px;font-weight:600">3</text>
+  <text x="34" y="22" style="fill:var(--fg-2)">gates refuse anything but PNG, JPEG, GIF, WebP</text>
+  <rect x="0" y="50" width="160" height="64" rx="8" style="fill:var(--danger-dim);stroke:var(--danger)"/>
+  <text x="12" y="74" style="fill:var(--fg-1);font-size:14px">Photo button</text>
+  <text x="12" y="94" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">accept: 4 image types</text>
+  <rect x="190" y="50" width="160" height="64" rx="8" style="fill:var(--danger-dim);stroke:var(--danger)"/>
+  <text x="202" y="74" style="fill:var(--fg-1);font-size:14px">Page check</text>
+  <text x="202" y="94" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">file.type in TYPES</text>
+  <rect x="380" y="50" width="160" height="64" rx="8" style="fill:var(--danger-dim);stroke:var(--danger)"/>
+  <text x="392" y="74" style="fill:var(--fg-1);font-size:14px">Server check</text>
+  <text x="392" y="94" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">picture bytes only</text>
+  <rect x="570" y="50" width="180" height="64" rx="8" style="fill:var(--ok-dim);stroke:var(--ok)"/>
+  <text x="582" y="74" style="fill:var(--fg-1);font-size:14px">Infinitary on the Mac</text>
+  <text x="582" y="94" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">takes any file</text>
+  <line x1="160" y1="82" x2="190" y2="82" style="stroke:var(--line-2);stroke-width:2"/>
+  <line x1="350" y1="82" x2="380" y2="82" style="stroke:var(--line-2);stroke-width:2"/>
+  <line x1="540" y1="82" x2="570" y2="82" style="stroke:var(--line-2);stroke-width:2"/>
+  <text x="12" y="140" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">src/pages.ts:53</text>
+  <text x="202" y="140" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">public/app.js:183</text>
+  <text x="392" y="140" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">src/pictures.ts:11</text>
+  <text x="582" y="140" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">inf:converse, inf:cards:reply</text>
+  <text x="582" y="158" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">already have attachedFiles</text>
+</svg>
+</figure>
+<h3>The plan</h3>
+<p>The server sorts each file by its bytes, as the Mac does, into one of three lanes.</p>
+<figure aria-label="Each chosen file is sorted by its bytes into picture, text or other file, each with what the first mate reads">
+<svg viewBox="0 0 750 250" width="100%" role="img">
+  <text x="0" y="22" style="fill:var(--accent);font-size:40px;font-weight:600">25 MB</text>
+  <text x="128" y="22" style="fill:var(--fg-2)">of other files per message, the Mac's own limit</text>
+  <rect x="0" y="50" width="130" height="180" rx="8" style="fill:var(--bg-2);stroke:var(--line-2)"/>
+  <text x="14" y="128" style="fill:var(--fg-1);font-size:14px">Chosen file</text>
+  <text x="14" y="148" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">read by bytes,</text>
+  <text x="14" y="164" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">never by name</text>
+  <line x1="130" y1="140" x2="160" y2="80" style="stroke:var(--line-2);stroke-width:2"/>
+  <line x1="130" y1="140" x2="160" y2="140" style="stroke:var(--line-2);stroke-width:2"/>
+  <line x1="130" y1="140" x2="160" y2="200" style="stroke:var(--line-2);stroke-width:2"/>
+  <rect x="160" y="54" width="250" height="52" rx="8" style="fill:var(--bg-1);stroke:var(--line-2)"/>
+  <text x="172" y="76" style="fill:var(--fg-1)">Picture · as today</text>
+  <text x="172" y="94" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">images · 4 · 5.6 MB each</text>
+  <rect x="160" y="114" width="250" height="52" rx="8" style="fill:var(--bg-1);stroke:var(--line-2)"/>
+  <text x="172" y="136" style="fill:var(--fg-1)">Text · strict UTF-8, up to 5 MB</text>
+  <text x="172" y="154" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">files {name, text} · 4</text>
+  <rect x="160" y="174" width="250" height="52" rx="8" style="fill:var(--accent-dim);stroke:var(--accent)"/>
+  <text x="172" y="196" style="fill:var(--fg-1)">Any other file · PDF, zip, docx</text>
+  <text x="172" y="214" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">attachedFiles {name, data}</text>
+  <line x1="410" y1="80" x2="440" y2="80" style="stroke:var(--line-2);stroke-width:2"/>
+  <line x1="410" y1="140" x2="440" y2="140" style="stroke:var(--line-2);stroke-width:2"/>
+  <line x1="410" y1="200" x2="440" y2="200" style="stroke:var(--line-2);stroke-width:2"/>
+  <text x="446" y="76" style="fill:var(--fg-2)">First mate sees the picture</text>
+  <text x="446" y="134" style="fill:var(--fg-1);font-size:11px;font-family:var(--font-mono)">[attached file: notes.md]</text>
+  <text x="446" y="150" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">+ first 2,000 chars + full-text pointer</text>
+  <text x="446" y="196" style="fill:var(--fg-1);font-size:11px;font-family:var(--font-mono)">[attached file: report.pdf, 1.2 MB]</text>
+  <text x="446" y="212" style="fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)">a crewmate started from it gets the copy</text>
+</svg>

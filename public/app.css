@@ -76,6 +76,13 @@ a { color: var(--accent); }
 }
 .body svg { --text-xs: 11px; --text-sm: 12.5px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; font-size: 12.5px; max-width: 100%; height: auto; }
 .body figure { overflow-x: auto; }
+/*
+ * Card authors place display numbers and long labels past the viewBox; show them. What spills
+ * is ink overflow, which a figure clips and never scrolls to, so its padding holds it. A share
+ * of the width, so the room scales with the drawing.
+ */
+.body figure:has(> svg) { padding: 4% 4% 0 0; }
+.body figure > svg { overflow: visible; }
 .body table { display: block; overflow-x: auto; }
 .body > :first-child { margin-top: 0; }
 .body > :last-child { margin-bottom: 0; }
