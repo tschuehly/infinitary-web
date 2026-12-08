@@ -19,7 +19,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - A card that arrives waits last, unread, behind a dot on the arrow that leads to it; the shown card stays, as on the Mac. A card its author marks as holding its place comes up at once, unless you are answering the shown one.
 - When the shown card leaves, the first unread card comes up, else the next one, else the previous one.
 - Cards fill the phone's width without outer margins. The compact top bar and bottom message box remain visible while you read or scroll.
-- The message box sends words and up to 4 photos to your first mate and shows the message immediately while it is sent. The progress log is in the top bar on every tab and shows the latest line. Tap it to read the conversation, newest at the bottom.
+- The message box sends words and up to 4 photos to your first mate and shows the message immediately while it is sent. The photo button sits above the send button, and the field grows to 6 lines, then scrolls. The progress log is in the top bar on every tab and shows the latest line. Tap it to read the conversation, newest at the bottom.
 - Successful presses and replies show a small confirmation for three seconds. Refusals stay visible.
 - Cards and the progress log catch up automatically when the connection returns or the page comes back into view. HTTPS links in card bodies open separately in your browser or the associated app.
 - Tasks and Activity are read-only. Activity lists the newest line at the bottom, opens scrolled there and stays there as lines arrive.
@@ -156,11 +156,11 @@ The card list and task board are served from memory while a page listens, and re
 Use the standalone Firefox test runner for local preview checks, not the installed server or a signed-in browser. It needs OpenSSL 3 or newer and NSS `certutil` on `PATH` (Homebrew packages `openssl` and `nss` on macOS).
 
 ```sh
-pnpm exec playwright install firefox
+pnpm exec playwright install firefox chromium
 pnpm check:preview-browser
 ```
 
-The browser journey is separate from `pnpm check` because it requires the downloaded browser. Set `PLAYWRIGHT_BROWSERS_PATH` to an absolute scratch directory for both commands if the browser download itself should be disposable.
+The browser journeys, which include the message box's phone layout in Chromium, are separate from `pnpm check` because they require the downloaded browsers. Set `PLAYWRIGHT_BROWSERS_PATH` to an absolute scratch directory for both commands if the browser download itself should be disposable.
 
 `test/support/preview-browser.ts` exports `withTrustedPreview(async ({ certFile, keyFile, browser }) => { ... })`. Inside that callback, serve the **stand-in** app on `127.0.0.1` using the supplied PEM files, navigate a page from `browser` to its HTTPS URL, and stop the server before returning. Keep the callback and port alive across preview reloads or server restarts. Do not use this helper with the production service, real card data, other hosts or a user's browser profile.
 

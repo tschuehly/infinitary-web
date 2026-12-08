@@ -45,13 +45,14 @@ export function icon(name: keyof typeof ICONS): string {
 }
 
 /** The message box's shape, which a card's reply row shares. */
-function capsule(id: string, label: string, placeholder: string): string {
+function capsule(id: string, label: string, placeholder: string, photosAfterField = false): string {
+  const photos = `<button type="button" class="round photos" aria-label="Add photos">${icon("photos")}</button>
+<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>`;
+  const field = `<textarea rows="1" maxlength="20000" aria-label="${label}" placeholder="${placeholder}"></textarea>`;
   return `<div class="capsule" ${id}>
 <div class="chips" hidden></div>
 <div class="line">
-<button type="button" class="round photos" aria-label="Add photos">${icon("photos")}</button>
-<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
-<textarea rows="1" maxlength="20000" aria-label="${label}" placeholder="${placeholder}"></textarea>
+${photosAfterField ? `${field}\n${photos}` : `${photos}\n${field}`}
 <button type="button" class="round send" aria-label="Send">${icon("send")}</button>
 </div>
 </div>`;
@@ -244,7 +245,7 @@ export function homePage(stage: Stage | undefined, card: string): string {
 <main data-view="tasks" hidden></main>
 <main data-view="activity" hidden></main>
 <div id="axr-foot">
-${capsule('id="axr-message"', "Message to your first mate", "Give your first mate a task")}
+${capsule('id="axr-message"', "Message to your first mate", "Give your first mate a task", true)}
 </div>
 <dialog id="axr-sheet" aria-label="Conversation">
 <div class="sheet-head"><h2>Conversation</h2><button type="button" class="choice" data-close>Done</button></div>

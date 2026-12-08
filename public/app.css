@@ -156,8 +156,17 @@ button:disabled, textarea:disabled { opacity: .45; cursor: default; }
 .fold > summary { padding: 12px 12px 6px; font: 11px var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--fg-3); cursor: pointer; }
 
 /* sticky first mate input and top-bar progress log */
-#axr-foot { position: sticky; bottom: 0; z-index: 2; min-width: 0; padding: 6px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--bg-0); }
-#axr-message { border-radius: 26px; padding: 7px 8px; border-color: var(--line-2); }
+#axr-foot { position: sticky; bottom: 0; z-index: 2; min-width: 0; padding: 3px 10px calc(3px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line-1); background: var(--bg-1); }
+#axr-message { border: 0; border-radius: 14px; padding: 0 0 0 8px; background: transparent; }
+/* Photos above send, so the field has the whole width beside one column of buttons. */
+#axr-message .line { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto; row-gap: 2px; }
+/* Margins, not padding: a textarea scrolls text through its padding and would show slivers of a seventh line. Two lines at rest fill the height of the buttons; six at most. */
+#axr-message textarea { grid-column: 1; grid-row: 1 / 3; align-self: center; width: 100%; min-height: 40px; max-height: 120px; margin: 7px 0; padding: 0; line-height: 20px; }
+#axr-message .round { grid-column: 2; width: 26px; height: 26px; }
+#axr-message .photos { grid-row: 1; align-self: end; }
+#axr-message .send { grid-row: 2; }
+#axr-message .chips { padding: 6px 0 4px; }
+#axr-message .chips canvas { width: 42px; height: 42px; }
 #axr-talk { display: flex; align-items: flex-end; gap: 4px; margin: 0 0 2px; }
 #axr-talk button { border: 0; background: transparent; color: var(--fg-2); cursor: pointer; padding: 0; min-height: 32px; }
 #axr-talk-open { flex: 1; min-width: 0; font: 13px/17px var(--font-ui); text-align: left; }
