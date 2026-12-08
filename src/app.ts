@@ -7,16 +7,23 @@ import { streamSSE } from "hono/streaming";
 import type { Decision } from "./access.ts";
 import { type Axi, AxiFailure, type Card, isId, versionOf } from "./axi.ts";
 import { activityFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment } from "./pages.ts";
-import { MAX_PICTURE_CHARS, MAX_PICTURES, pictures } from "./pictures.ts";
+import { type Attached, attached } from "./attachments.ts";
 import { liveFeed } from "./live.ts";
 import { withMemory } from "./memory.ts";
 
 const SESSION = "__Host-axr";
 const REPEAT_MS = 60_000;
-/** The longest message the app takes (`PhoneLimits.text`), and the longest reply with photos. */
+/** The longest message the app takes (`PhoneLimits.text`), and the longest reply with attachments. */
 const SAY_CHARS = 20_000;
 const REPLY_CHARS = 4_000;
-const BODY_BYTES = MAX_PICTURES * MAX_PICTURE_CHARS + 128 * 1024;
+const { limits } = globalThis.axrLanes;
+const base64Chars = (bytes: number) => Math.ceil(bytes / 3) * 4;
+/** The fullest message the lanes allow, about 93 MB: every photo, every text file and the other files. */
+const BODY_BYTES =
+  limits.pictures * limits.pictureChars +
+  limits.texts * base64Chars(limits.textBytes) +
+  base64Chars(limits.fileBytes) +
+  128 * 1024;
 const VERSION = /^[A-Za-z0-9_-]*\/[A-Za-z0-9_-]*$/;
 const TASK_KEY = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 
@@ -44,7 +51,7 @@ const file = (name: string) => {
 };
 const asset = (name: string) => file(name).toString("utf8");
 const STYLES = ["vendor/tokens.css", "vendor/fonts.css", "vendor/card.css", "app.css"];
-for (const name of [...STYLES, "app.js"]) file(name);
+for (const name of [...STYLES, "lanes.js", "app.js"]) file(name);
 const FONTS = new Set(
   ["spacegrotesk", "jetbrainsmono-normal", "jetbrainsmono-italic"].flatMap((face) => [
     `${face}-latin.woff2`,
@@ -170,7 +177,8 @@ export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options
   app.get("/app.css", (c) =>
     c.body(STYLES.map(asset).join("\n"), 200, { "Content-Type": "text/css; charset=utf-8" }),
   );
-  app.get("/app.js", (c) => c.body(asset("app.js"), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
+  for (const name of ["lanes.js", "app.js"])
+    app.get(`/${name}`, (c) => c.body(asset(name), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/fonts/:name", (c) => {
     const name = c.req.param("name");
     if (!FONTS.has(name)) return c.notFound();
@@ -332,20 +340,21 @@ export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options
 
   const limit = bodyLimit({
     maxSize: BODY_BYTES,
-    onError: (c) => c.json({ error: "Those photos are too large.", code: "TOO_LARGE" }, 413),
+    onError: (c) => c.json({ error: "Those attachments are too large.", code: "TOO_LARGE" }, 413),
   });
-  const badPictures = { error: "Send at most 4 photos, PNG, JPEG, GIF or WebP, each under 5.6 MB.", code: "BAD_PHOTO" };
+  const badAttachment = (refused: string) => ({ error: refused, code: "BAD_ATTACHMENT" });
+  const count = (sent: Attached) => sent.images.length + sent.files.length + sent.attachedFiles.length;
 
   app.post("/cards/:id/reply", limit, async (c) => {
     const id = c.req.param("id");
-    const { text, images } = await c.req.json<{ text: unknown; images?: unknown }>();
-    const photos = pictures(images);
-    if (!photos) return c.json(badPictures, 400);
-    if (!isId(id) || typeof text !== "string" || (!text.trim() && !photos.length))
+    const { text, images, attachments } = await c.req.json<{ text: unknown; images?: unknown; attachments?: unknown }>();
+    const sent = attached(images, attachments);
+    if ("refused" in sent) return c.json(badAttachment(sent.refused), 400);
+    if (!isId(id) || typeof text !== "string" || (!text.trim() && !count(sent)))
       return c.json({ error: "Write your reply first.", code: "BAD_REPLY" }, 400);
-    if (photos.length && text.trim().length > REPLY_CHARS)
-      return c.json({ error: "A reply with photos takes 4,000 characters.", code: "BAD_REPLY" }, 400);
-    if (photos.length) await axi.replyWithPictures(id, text.trim(), photos);
+    if (count(sent) && text.trim().length > REPLY_CHARS)
+      return c.json({ error: "A reply with attachments takes 4,000 characters.", code: "BAD_REPLY" }, 400);
+    if (count(sent)) await axi.replyWithAttached(id, text.trim(), sent);
     else await axi.reply(id, text.trim());
     return c.json({});
   });
@@ -359,13 +368,13 @@ export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options
   });
 
   app.post("/say", limit, async (c) => {
-    const { text, images, card } = await c.req.json<{ text: unknown; images?: unknown; card?: unknown }>();
-    const photos = pictures(images);
-    if (!photos) return c.json(badPictures, 400);
+    const { text, images, attachments, card } = await c.req.json<{ text: unknown; images?: unknown; attachments?: unknown; card?: unknown }>();
+    const sent = attached(images, attachments);
+    if ("refused" in sent) return c.json(badAttachment(sent.refused), 400);
     const words = typeof text === "string" ? text.trim() : "";
-    if ((!words && !photos.length) || words.length > SAY_CHARS || (card !== undefined && !isId(card)))
+    if ((!words && !count(sent)) || words.length > SAY_CHARS || (card !== undefined && !isId(card)))
       return c.json({ error: "Write your message first, at most 20,000 characters.", code: "BAD_MESSAGE" }, 400);
-    if (photos.length) await axi.converse(words, photos, card);
+    if (count(sent)) await axi.converse(words, sent, card);
     else await axi.say(words, card);
     return c.json({});
   });

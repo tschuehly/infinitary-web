@@ -28,9 +28,9 @@ test("on a phone the message field has the width beside one button column and st
 
   for (const words of ["", "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight"]) {
     await field.fill(words);
-    const [input, photos, send] = [await box("textarea"), await box(".photos"), await box(".send")];
-    assert.equal(photos.x, send.x);
-    assert.ok(photos.y + photos.height <= send.y, "the photo button is above send");
+    const [input, attach, send] = [await box("textarea"), await box(".attach"), await box(".send")];
+    assert.equal(attach.x, send.x);
+    assert.ok(attach.y + attach.height <= send.y, "the attach button is above send");
     assert.ok(input.x + input.width <= send.x, "the field ends where the button column starts");
     // 360 px less one button column and its margins; with a button on each side it was 242 px.
     assert.ok(input.width >= 290, `field is ${input.width} px wide`);

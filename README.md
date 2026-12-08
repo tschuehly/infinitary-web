@@ -9,7 +9,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 
 ## What the page does
 
-- Home shows one open card at a time in the Mac's order: oldest first, so a new card goes last and a revised card keeps its place; a card the Mac raises again leads. Pick, press, reply with words or photos. Swipe left for the next card or right for the previous one. Vertical scrolling, interactive fields and sideways-scrolling tables keep their own gestures.
+- Home shows one open card at a time in the Mac's order: oldest first, so a new card goes last and a revised card keeps its place; a card the Mac raises again leads. Pick, press, reply with words, photos or files. Swipe left for the next card or right for the previous one. Vertical scrolling, interactive fields and sideways-scrolling tables keep their own gestures.
 - A wide drawing shrinks to the screen's width, so all of it shows at once. Pinch to zoom or turn the phone to read small labels.
 - Labels and display numbers a drawing places past its own edges still show: each drawing keeps a little room above and to its right for them.
 - The arrows and the count (`1/5`) sit in the top bar, left of the tabs; the aside count (`2 aside`) sits right of them. They show on Home only.
@@ -19,7 +19,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - A card that arrives waits last, unread, behind a dot on the arrow that leads to it; the shown card stays, as on the Mac. A card its author marks as holding its place comes up at once, unless you are answering the shown one.
 - When the shown card leaves, the first unread card comes up, else the next one, else the previous one.
 - Cards fill the phone's width without outer margins. The compact top bar and bottom message box remain visible while you read or scroll.
-- The message box sends words and up to 4 photos to your first mate and shows the message immediately while it is sent. The photo button sits above the send button, and the field grows to 6 lines, then scrolls. The progress log is in the top bar on every tab and shows the latest line. Tap it to read the conversation, newest at the bottom.
+- The message box sends words, photos and files to your first mate and shows the message immediately while it is sent. The attach button sits above the send button, and the field grows to 6 lines, then scrolls. The progress log is in the top bar on every tab and shows the latest line. Tap it to read the conversation, newest at the bottom.
 - Successful presses and replies show a small confirmation for three seconds. Refusals stay visible.
 - Cards and the progress log catch up automatically when the connection returns or the page comes back into view. HTTPS links in card bodies open separately in your browser or the associated app.
 - Tasks and Activity are read-only. Activity lists the newest line at the bottom, opens scrolled there and stays there as lines arrive.
@@ -39,8 +39,17 @@ The home network needs a stable address, such as a DHCP reservation, before rely
 
 Set both `lanCertificate` and `lanCertificateKey` to the server certificate and its private key, then restart the service. They must be PEM files. Keep the CA key separate and owner-only; never copy it to the phone. Before the server certificate expires, issue a replacement with the same CA, the stable address in its IP subject alternative name, and server authentication usage. Update the configured files and restart the service. Renew or replace the CA before its own expiry and install the new public CA on the phone through a trusted channel. Omitting both configuration fields keeps the original self-signed LAN fallback; configuring only one fails startup rather than silently changing the certificate.
 
-Photos are PNG, JPEG, GIF or WebP, each up to about 5.6 MB.
-A card's buttons carry words only, so send attached photos as a reply first.
+### Attachments
+
+One attach button takes photos and any other file. Each is sorted by its bytes, not its name, as Infinitary on the Mac does:
+
+| What it is | One message takes |
+| --- | --- |
+| Photo (PNG, JPEG, GIF or WebP) | 4, each up to about 5.6 MB |
+| Text (UTF-8, up to 5 MB) | 4 |
+| Any other file, such as a PDF, a zip or a HEIC photo | 25 MB together |
+
+A card's buttons carry words only, so send attachments as a reply first.
 
 ## Run it
 

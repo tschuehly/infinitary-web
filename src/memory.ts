@@ -60,7 +60,7 @@ export function withMemory(axi: Axi, live: { watching(): boolean; tap(listener: 
     act: changing(axi.act),
     noteDone: changing(axi.noteDone),
     reply: changing(axi.reply),
-    replyWithPictures: changing(axi.replyWithPictures),
+    replyWithAttached: changing(axi.replyWithAttached),
     setAside: changing(axi.setAside),
     say: changing(axi.say),
     converse: changing(axi.converse),

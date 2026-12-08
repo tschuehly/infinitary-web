@@ -20,6 +20,7 @@ export function page(title: string, token: string, content: string): string {
 <title>${escape(title)}</title>
 <link rel="stylesheet" href="/app.css">
 <script src="/htmx.js" defer></script>
+<script src="/lanes.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -33,7 +34,7 @@ const ICONS = {
   home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   tasks: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
   activity: '<path d="M22 12h-2.5a2 2 0 0 0-1.9 1.5l-2.4 8.4a.25.25 0 0 1-.5 0L9.2 2.2a.25.25 0 0 0-.5 0l-2.4 8.4A2 2 0 0 1 4.5 12H2"/>',
-  photos: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+  attach: '<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
   send: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   minus: '<path d="M5 12h14"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
@@ -45,14 +46,14 @@ export function icon(name: keyof typeof ICONS): string {
 }
 
 /** The message box's shape, which a card's reply row shares. */
-function capsule(id: string, label: string, placeholder: string, photosAfterField = false): string {
-  const photos = `<button type="button" class="round photos" aria-label="Add photos">${icon("photos")}</button>
-<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>`;
+function capsule(id: string, label: string, placeholder: string, attachAfterField = false): string {
+  const attach = `<button type="button" class="round attach" aria-label="Attach photos or files">${icon("attach")}</button>
+<input type="file" multiple hidden>`;
   const field = `<textarea rows="1" maxlength="20000" aria-label="${label}" placeholder="${placeholder}"></textarea>`;
   return `<div class="capsule" ${id}>
 <div class="chips" hidden></div>
 <div class="line">
-${photosAfterField ? `${field}\n${photos}` : `${photos}\n${field}`}
+${attachAfterField ? `${field}\n${attach}` : `${attach}\n${field}`}
 <button type="button" class="round send" aria-label="Send">${icon("send")}</button>
 </div>
 </div>`;
@@ -132,7 +133,7 @@ export function talkFragment(turn: LastTurn | null | undefined, busy: boolean): 
   const rounds = [turn?.previous, turn].filter((round): round is NonNullable<typeof round> => Boolean(round));
   const draw = (round: NonNullable<typeof turn>, index: number) => {
     const working = index === rounds.length - 1 && busy;
-    const you = `<span class="you"><span>${escape((round.words ?? round.you) || "A picture")}</span></span>`;
+    const you = `<span class="you"><span>${escape((round.words ?? round.you) || "Attachment")}</span></span>`;
     const text = round.reply?.text ?? (working ? "Working…" : "");
     const answer = text ? `<span class="mate${round.reply?.problem ? " problem" : ""}"><svg viewBox="0 0 24 24" class="icon mark${working ? " hot" : ""}" aria-hidden="true"><path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z"></path><circle cx="12" cy="12" r="3.2"></circle></svg><span class="text${round.reply ? "" : " quiet"}">${escape(text)}</span></span>` : "";
     return { you, answer, id: round.askId };
@@ -175,7 +176,7 @@ export function pagerFragment(at: number, count: number, aside: number, unread: 
 
 export function conversationFragment(rounds: Round[], waiting: Row[], cardsOnly: boolean, more: boolean): string {
   const ordered = rounds.toSorted((a, b) => b.at - a.at);
-  const bubble = (words: string) => `<div class="you"><span>${escape(words || "A picture")}</span></div>`;
+  const bubble = (words: string) => `<div class="you"><span>${escape(words || "Attachment")}</span></div>`;
   const tile = (card: { title: string; presentation: string; taskKey?: string }) => `<div class="tile"><span class="chip">${escape(card.presentation)}</span><span class="title">${escape(card.title)}</span><span class="key">${escape(card.taskKey ?? "")}</span></div>`;
   const answer = (text: string, problem = false) => `<div class="mate${problem ? " problem" : ""}"><svg viewBox="0 0 24 24" class="icon mark" aria-hidden="true"><path d="M12 2.5 20.5 7.3v9.4L12 21.5 3.5 16.7V7.3z"></path><circle cx="12" cy="12" r="3.2"></circle></svg><span class="text">${escape(text)}</span></div>`;
   let body: string;

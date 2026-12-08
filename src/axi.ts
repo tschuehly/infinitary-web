@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Attached } from "./attachments.ts";
 
 export type Action = {
   id: string;
@@ -45,7 +46,7 @@ export type Board = {
   tasks: { id: string; key: string }[];
 };
 
-export type Picture = { mimeType: string; data: string };
+export type Picture = { mimeType: string; data: string; name?: string };
 
 type Said = { text: string; words?: string; problem?: boolean };
 type Turn = { you: string; words?: string; askId?: string; reply: Said | null };
@@ -122,6 +123,9 @@ export function isId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9._:-]{0,255}$/.test(value);
 }
 
+/** An empty list is left out. */
+const filled = (attached: Attached) => Object.fromEntries(Object.entries(attached).filter(([, list]) => list.length));
+
 export function axi(command: string) {
   let checked: Promise<void> | undefined;
   let checkedAt = 0;
@@ -176,7 +180,7 @@ export function axi(command: string) {
     (await run<{ value: T }>(["api", channel, "--string", "--json", ...(args.length ? ["--", ...args] : [])])).value;
 
   /**
-   * Objects and photos go through a file only this account can read: an
+   * Objects and attachments go through a file only this account can read: an
    * argument list is visible to every program and has a length limit.
    */
   async function send<T>(channel: string, values: unknown[]): Promise<T> {
@@ -221,8 +225,8 @@ export function axi(command: string) {
     reply(id: string, words: string): Promise<unknown> {
       return run(["card", "reply", "--json", "--", id, words]);
     },
-    replyWithPictures(id: string, text: string, images: Picture[]): Promise<unknown> {
-      return send("inf:cards:reply", [id, { text, images }]);
+    replyWithAttached(id: string, text: string, attached: Attached): Promise<unknown> {
+      return send("inf:cards:reply", [id, { text, ...filled(attached) }]);
     },
     setAside(id: string, aside: boolean): Promise<unknown> {
       return send("inf:cards:minimize", [id, aside]);
@@ -230,9 +234,9 @@ export function axi(command: string) {
     say(words: string, card: string | undefined): Promise<unknown> {
       return run(["say", ...(card ? ["--card", card] : []), "--json", "--", words]);
     },
-    /** `say` takes no pictures, so a message with them goes to the request it wraps. */
-    converse(text: string, images: Picture[], card: string | undefined): Promise<unknown> {
-      return send("inf:converse", [{ text, images, ...(card ? { visibleCardId: card } : {}) }]);
+    /** `say` takes no attachments, so a message with them goes to the request it wraps. */
+    converse(text: string, attached: Attached, card: string | undefined): Promise<unknown> {
+      return send("inf:converse", [{ text, ...filled(attached), ...(card ? { visibleCardId: card } : {}) }]);
     },
     lastTurn(): Promise<LastTurn | null> {
       return api("inf:conversation:last-turn");

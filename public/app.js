@@ -122,32 +122,34 @@ function failed(failure) {
 
 /* ---------- capsules ---------- */
 
-const MAX_PICTURES = 4;
-const MAX_PICTURE_CHARS = 7_500_000;
-const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const attached = new WeakMap();
-const photosOf = (capsule) => attached.get(capsule) ?? [];
+const attachedTo = (capsule) => attached.get(capsule) ?? [];
 const textOf = (capsule) => capsule?.querySelector("textarea").value.trim() ?? "";
 
 function grow(capsule) {
   const field = capsule.querySelector("textarea");
   field.style.height = "auto";
   if (field.scrollHeight) field.style.height = `${field.scrollHeight}px`;
-  capsule.classList.toggle("ready", Boolean(textOf(capsule) || photosOf(capsule).length));
+  capsule.classList.toggle("ready", Boolean(textOf(capsule) || attachedTo(capsule).length));
 }
+
+const sizeWords = (bytes) =>
+  bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 function drawChips(capsule) {
   const chips = capsule.querySelector(".chips");
   chips.replaceChildren(
-    ...photosOf(capsule).map((photo, index) => {
-      const button = el("button", "", photo.thumb);
+    ...attachedTo(capsule).map((one, index) => {
+      const button = one.thumb
+        ? el("button", "", one.thumb)
+        : el("button", "file", icon("file"), el("span", "name", one.name), el("span", "size", sizeWords(one.size)));
       button.type = "button";
-      button.dataset.photo = index;
-      button.setAttribute("aria-label", `Remove photo ${index + 1}`);
+      button.dataset.chip = index;
+      button.setAttribute("aria-label", `Remove ${one.name}`);
       return button;
     }),
   );
-  chips.hidden = !photosOf(capsule).length;
+  chips.hidden = !attachedTo(capsule).length;
   grow(capsule);
 }
 
@@ -175,16 +177,34 @@ function base64(file) {
   });
 }
 
-async function addPhotos(capsule, files) {
-  const photos = [...photosOf(capsule)];
+/** Refuses what the server would refuse, while the person still has the picker's choice in mind. */
+async function attach(capsule, files) {
+  const { limits, refusals, lane } = globalThis.axrLanes;
+  const chosen = [...attachedTo(capsule)];
+  const of = (kind) => chosen.filter((one) => one.kind === kind);
   let refused = "";
   for (const file of files) {
-    if (photos.length === MAX_PICTURES) refused = `At most ${MAX_PICTURES} photos.`;
-    else if (!TYPES.includes(file.type)) refused = "Photos are PNG, JPEG, GIF or WebP.";
-    else if (Math.ceil(file.size / 3) * 4 > MAX_PICTURE_CHARS) refused = "A photo takes at most 5.6 MB.";
-    else photos.push({ data: await base64(file), thumb: await thumbnail(file) });
+    // No lane takes more, so a larger file is not read at all.
+    if (file.size > limits.fileBytes) {
+      refused = refusals.files;
+      continue;
+    }
+    const { kind } = lane(new Uint8Array(await file.arrayBuffer()));
+    if (kind === "picture" && of(kind).length === limits.pictures) refused = refusals.pictures;
+    else if (kind === "picture" && Math.ceil(file.size / 3) * 4 > limits.pictureChars) refused = refusals.pictureSize;
+    else if (kind === "text" && of(kind).length === limits.texts) refused = refusals.texts;
+    else if (kind === "file" && of(kind).reduce((sum, one) => sum + one.size, file.size) > limits.fileBytes)
+      refused = refusals.files;
+    else
+      chosen.push({
+        kind,
+        name: file.name,
+        size: file.size,
+        data: await base64(file),
+        thumb: kind === "picture" ? await thumbnail(file) : undefined,
+      });
   }
-  attached.set(capsule, photos);
+  attached.set(capsule, chosen);
   drawChips(capsule);
   say(refused);
 }
@@ -197,19 +217,21 @@ function clearCapsule(capsule) {
 
 async function sendCapsule(capsule) {
   const text = textOf(capsule);
-  const photos = photosOf(capsule);
-  if (off || capsule.dataset.sending || (!text && !photos.length)) return;
+  const chosen = attachedTo(capsule);
+  if (off || capsule.dataset.sending || (!text && !chosen.length)) return;
   const card = capsule.closest(".card");
   capsule.dataset.sending = "yes";
-  const images = photos.length ? { images: photos.map((photo) => photo.data) } : {};
-  const pending = card ? null : optimisticTalk(text || "A picture");
+  const attachments = chosen.length ? { attachments: chosen.map(({ name, data }) => ({ name, data })) } : {};
+  const named = chosen.length > 1 ? `${chosen[0].name} and ${chosen.length - 1} more` : chosen[0]?.name;
+  // The Mac records a message of attachments alone without words, which the page draws as "Attachment".
+  const pending = card ? null : optimisticTalk(text || named, text || "Attachment");
   try {
     if (card) {
-      await post(`/cards/${encodeURIComponent(card.dataset.axrId)}/reply`, { text, ...images });
+      await post(`/cards/${encodeURIComponent(card.dataset.axrId)}/reply`, { text, ...attachments });
       say("Reply sent.", true);
       readThread(card).catch(failed);
     } else {
-      await post("/say", { text, ...images, ...(shown && view === "home" && !inList() ? { card: shown } : {}) });
+      await post("/say", { text, ...attachments, ...(shown && view === "home" && !inList() ? { card: shown } : {}) });
       say("");
       pending.accepted = true;
       if (pendingTalk.includes(pending)) renderTalk();
@@ -316,12 +338,12 @@ const unread = new Set();
 const versionIn = (id) => stage?.cards.find((card) => card.id === id)?.version;
 const current = () => (shown ? cards.get(shown) : undefined);
 
-/** Answering it: a pick, typed words, photos, or the cursor inside it. */
+/** Answering it: a pick, typed words, attachments, or the cursor inside it. */
 function busyWith(id) {
   const card = cards.get(id);
   if (!card) return false;
   const reply = card.querySelector("[data-axr-reply]");
-  return touched.has(id) || Boolean(textOf(reply) || (reply && photosOf(reply).length)) || card.contains(document.activeElement);
+  return touched.has(id) || Boolean(textOf(reply) || (reply && attachedTo(reply).length)) || card.contains(document.activeElement);
 }
 
 function adopt(card) {
@@ -499,6 +521,7 @@ function openFromList(id, away) {
 const ICON_PATHS = {
   minus: '<path d="M5 12h14"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
 };
 function icon(name) {
   const holder = document.createElement("template");
@@ -696,7 +719,7 @@ async function press(card, button) {
   const { pairs, missing } = answers(body);
   if (off || card.dataset.pressing) return;
   if (button.hasAttribute("data-axr-default") && missing.length) return say(`${MISSING} ${missing.join(", ")}`);
-  if (reply && photosOf(reply).length) return say("Send your photos first: a press carries words only.");
+  if (reply && attachedTo(reply).length) return say("Send your files first: a press carries words only.");
   if (button.classList.contains("danger") && !confirm(`${button.textContent}?`)) return;
   const words = textOf(reply);
   if (words) pairs.push(["anything_else", words]);
@@ -814,8 +837,9 @@ function renderTalk() {
   byId("axr-talk").hidden = !rounds.length;
 }
 
-function optimisticTalk(words) {
-  const pending = { words, accepted: false, seen: new Set(serverTalk.map(roundKey)) };
+/** `heard` is how the Mac's own round will read, which may differ from the bubble shown meanwhile. */
+function optimisticTalk(words, heard) {
+  const pending = { words, heard, accepted: false, seen: new Set(serverTalk.map(roundKey)) };
   pendingTalk.push(pending);
   renderTalk();
   return pending;
@@ -832,7 +856,7 @@ function applyTalk(html) {
   const matched = new Set();
   pendingTalk = pendingTalk.filter((pending) => {
     const round = serverTalk.find((round) => !matched.has(round) && !pending.seen.has(roundKey(round)) &&
-      round.querySelector(".you").textContent === pending.words);
+      round.querySelector(".you").textContent === pending.heard);
     if (!round) return true;
     matched.add(round);
     return false;
@@ -866,7 +890,7 @@ const chipFor = (card) => el("span", "chip", card.presentation);
 function tile(card, tag = "div") {
   return el(tag, "tile", chipFor(card), el("span", "title", card.title), el("span", "key", card.taskKey ?? ""));
 }
-const bubble = (words) => el("div", "you", el("span", "", words || "A picture"));
+const bubble = (words) => el("div", "you", el("span", "", words || "Attachment"));
 const answerLine = (text, problem) =>
   el("div", problem ? "mate problem" : "mate", mark(false), el("span", "text", text));
 
@@ -1111,7 +1135,7 @@ if (root) {
       if (event.target.type !== "file") return;
       const files = [...event.target.files];
       event.target.value = "";
-      return addPhotos(capsule, files).catch(() => say("That photo could not be read."));
+      return attach(capsule, files).catch(() => say("That file could not be read."));
     }
     const card = event.target.closest(".card");
     if (!card) return;
@@ -1172,9 +1196,9 @@ if (root) {
     } else if (data.task) openRecord(data.task).catch(failed);
     else if (capsule) {
       if (button.classList.contains("send")) sendCapsule(capsule);
-      else if (button.classList.contains("photos")) capsule.querySelector('input[type="file"]').click();
-      else if (data.photo !== undefined) {
-        attached.set(capsule, photosOf(capsule).filter((_, index) => index !== Number(data.photo)));
+      else if (button.classList.contains("attach")) capsule.querySelector('input[type="file"]').click();
+      else if (data.chip !== undefined) {
+        attached.set(capsule, attachedTo(capsule).filter((_, index) => index !== Number(data.chip)));
         drawChips(capsule);
       }
     } else if (data.page) {
