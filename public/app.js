@@ -423,7 +423,7 @@ function wireCardSwipes(holder) {
     const target = event.target;
     const card = current();
     if (!card || inList() || event.touches.length !== 1 || target.closest("input, textarea, select, button, label, a, summary, [contenteditable]")) return;
-    // A wide diagram or table owns its horizontal scroll, even at its edges.
+    // A wide table or figure owns its horizontal scroll, even at its edges.
     for (let node = target; node && node !== holder; node = node.parentElement) {
       if (node.scrollWidth > node.clientWidth && /^(auto|scroll)$/.test(getComputedStyle(node).overflowX)) return;
     }

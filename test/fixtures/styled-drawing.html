@@ -1,0 +1,19 @@
+<p>The order goes out once the file is ready.</p>
+<figure aria-label="Order flow">
+<svg viewBox="0 0 750 230" width="100%" role="img">
+<style>
+.b{fill:var(--bg-2);stroke:var(--line-2)}
+.a{fill:var(--accent-dim);stroke:var(--accent)}
+.t{fill:var(--fg-1);font-size:12.5px}
+.m{fill:var(--fg-3);font-size:11px;font-family:var(--font-mono)}
+.l{stroke:var(--fg-3);fill:none;marker-end:url(#ar)}
+</style>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--fg-3)"/></marker></defs>
+<text x="10" y="18" class="m">SHOP</text>
+<rect x="10" y="30" width="140" height="50" rx="6" class="b"/><text x="20" y="52" class="t">Customer pays</text><text x="20" y="70" class="m">order created</text>
+<rect x="360" y="30" width="140" height="50" rx="6" class="a"/><text x="370" y="52" class="t">Send order</text><text x="370" y="70" class="m">POST /orders</text>
+<rect x="540" y="30" width="200" height="50" rx="6" class="b"/><text x="550" y="52" class="t">Fetches file, prints</text><text x="550" y="70" class="m">A6 landscape, both sides</text>
+<path d="M150 55H358M500 55H538" class="l"/>
+</svg>
+<figcaption>The sent order is the new step.</figcaption>
+</figure>

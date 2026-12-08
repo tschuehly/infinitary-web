@@ -75,8 +75,6 @@ a { color: var(--accent); }
   contain: paint; isolation: isolate; position: relative; overflow-x: auto; padding: 1px; margin: 0 0 12px;
 }
 .body svg { --text-xs: 11px; --text-sm: 12.5px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; font-size: 12.5px; max-width: 100%; height: auto; }
-/* A full-width drawing shrunk to a phone is unreadable; it scrolls sideways instead. */
-.body svg.axr-wide { min-width: 640px; }
 .body figure { overflow-x: auto; }
 .body table { display: block; overflow-x: auto; }
 .body > :first-child { margin-top: 0; }

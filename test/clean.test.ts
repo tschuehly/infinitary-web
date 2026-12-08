@@ -64,3 +64,27 @@ test("a body with its own canvas or script outside a figure is a live preview", 
   assert.equal(isLivePreview("<figure><svg></svg><script>1</script></figure>"), false);
   assert.equal(isLivePreview(plan), false);
 });
+
+// User report: "The diagrams are not visible". The Mac applies a drawing's own <style>; the page may not keep one.
+test("a drawing's style rules move onto its shapes, in the order a browser would apply them", () => {
+  const clean = cleanBody(`<p class="t">prose</p>
+    <svg><defs><style>
+      /* labels */
+      text.t, .u { fill: var(--fg-1) }
+      text { fill: var(--fg-3); font: 600 12px var(--font-mono) }
+      .own { fill: red }
+      .t { background: url(https://evil.example/x) }
+      @media print { .t { fill: black } }
+    </style></defs><text class="t">a</text><text class="own" style="fill: blue">b</text></svg>
+    <svg><rect class="u"/></svg>`);
+  const { window } = new JSDOM(clean);
+  try {
+    const style = (selector: string) => window.document.querySelector(selector)!.getAttribute("style");
+    // The later declaration wins: a class beats a tag, and a shape's own style beats both.
+    assert.equal(style("text.t"), "fill: var(--fg-3); font: 600 12px var(--font-mono);fill: var(--fg-1)");
+    assert.equal(style("text.own"), "fill: var(--fg-3); font: 600 12px var(--font-mono);fill: red;fill: blue");
+    assert.equal(style("rect"), "fill: var(--fg-1)");
+    assert.equal(style("p"), null);
+    assert.equal(window.document.querySelector("style"), null);
+  } finally { window.close(); }
+});
