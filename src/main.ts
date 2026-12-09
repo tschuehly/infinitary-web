@@ -11,6 +11,7 @@ import { decide, type Interface, plainAddress } from "./access.ts";
 import { createApp } from "./app.ts";
 import { axi } from "./axi.ts";
 import { behindAccess, cloudflareAccess, cloudflareSettings, serveCloudflare } from "./cloudflare.ts";
+import { watchCheckout } from "./restart.ts";
 import { parseCertificate, tailscale } from "./tailscale.ts";
 
 const run = promisify(execFile);
@@ -122,3 +123,13 @@ if (cloudflare)
   serveCloudflare(app, cloudflareAccess(cloudflare), cloudflare.port, () =>
     log(`cloudflare: https://${cloudflare.hostname} (tunnel to http://127.0.0.1:${cloudflare.port})`),
   );
+
+// Run as a login service (output to a log, not a terminal), the server keeps to the code in its checkout: when a
+// change merges there, it exits and the service manager starts the new code. From a terminal nothing restarts it.
+if (!process.stdout.isTTY)
+  void watchCheckout(join(import.meta.dirname, ".."), (from, to) => {
+    log(`checkout moved from ${from.slice(0, 7)} to ${to.slice(0, 7)}: exiting so the service starts the new code`);
+    process.exit(0);
+  }).then((watching) => {
+    if (!watching) log("not a git checkout: changes there will not restart the server");
+  });
