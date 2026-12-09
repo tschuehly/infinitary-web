@@ -67,6 +67,8 @@ Nobody gets in until the [config](#config) has a `login` (Tailscale), `"lan": tr
 
 Start it from your own shell or a login service. `infinitary-axi` refuses to run for programs Infinitary started.
 
+Run from a git checkout as a login service (its output going to a log, not a terminal), the server restarts itself when the checkout moves to another commit, as when a change merges there: it logs `checkout moved from <old> to <new>` and exits, and the service must start it again on any exit (launchd `KeepAlive`, systemd `Restart=always`). Install dependencies in the service's start command, so a merged dependency change needs no hand step. Started from a terminal, it keeps running.
+
 ## Development preview (loopback only)
 
 For an isolated, read-only preview using the test stand-in, choose a disposable
