@@ -112,7 +112,8 @@ export function cardFragment(card: Card, taskKey: string | undefined, replies: R
       ? "Checks and holds of this merge show only in Infinitary."
       : "",
   ].filter(Boolean);
-  return `<article class="card" data-axr-id="${escape(card.id)}" data-axr-version="${escape(versionOf(card))}">
+  const width = card.width === "regular" || card.width === "full" ? card.width : "wide";
+  return `<article class="card" data-width="${width}" data-axr-id="${escape(card.id)}" data-axr-version="${escape(versionOf(card))}">
 <header class="head">
 <span class="chip" data-kind="${kind.toLowerCase()}">${kind}</span>
 ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}

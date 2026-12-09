@@ -241,3 +241,37 @@ button.tile { cursor: pointer; }
 /* sign-in */
 .field { display: block; margin: 12px 0; }
 .field input { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-m); background: var(--bg-1); color: var(--fg-1); font: 16px var(--font-ui); }
+
+/*
+ * A window of 1,024px or more shows each card at the width the Mac draws it (regular 560,
+ * wide 800, full 1,040), after the phone rules above so a touch tablet gets it too. The column
+ * is the card plus the main's 16px margins; the bar and the message box are as wide, so all
+ * three line up. At 1,280px the card list sits in a 320px column left of the card.
+ */
+#axr { --card-w: 800px; --list-w: 0px; --gap: 0px; }
+#axr:has(#axr-stage .card[data-width="regular"]) { --card-w: 560px; }
+#axr:has(#axr-stage .card[data-width="full"]) { --card-w: 1040px; }
+@media (min-width: 1024px) {
+  #axr { max-width: calc(var(--card-w) + var(--list-w) + var(--gap) + 32px); }
+  #axr-stage { padding-inline: 16px; }
+  #axr-stage .card { border-inline: 1px solid var(--line-1); border-radius: var(--radius-l); box-shadow: var(--shadow-card); }
+  #axr > main[data-view="home"] { padding-top: 4px; }
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .body { --text-xs: 11px; --text-sm: 12.5px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; }
+  .reply p { font-size: 14px; }
+}
+@media (min-width: 1280px) {
+  #axr.side { --list-w: 320px; --gap: 16px; }
+  #axr.side > main[data-view="home"] { display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr); column-gap: var(--gap); align-items: start; }
+  #axr.side #axr-stage.more-before .card::before, #axr.side #axr-stage.more-after .card::after { display: none; }
+  #axr.side #axr-list { grid-column: 1; grid-row: 1; position: sticky; top: 104px; max-height: calc(100dvh - 190px); overflow-y: auto; border: 1px solid var(--line-1); border-radius: var(--radius-l); background: var(--bg-1); padding: 0; }
+  #axr.side #axr-stage { grid-column: 2; grid-row: 1; margin: 0; padding: 0; }
+  #axr.side .pager .count { display: none; }
+  #axr.side .row:last-child { border-bottom: 0; }
+}
+/* The conversation docks at the window's right edge and the page leaves room for it. */
+@media (min-width: 1600px) {
+  body.docked { padding-right: 400px; }
+  dialog#axr-sheet[open].dock { position: fixed; inset: 0 0 0 auto; width: 400px; height: 100dvh; margin: 0; border-top: 0; border-left: 1px solid var(--line-1); border-radius: 0; }
+}

@@ -489,7 +489,12 @@ let lit;
 let asideOpen = false;
 let scrollToAside = false;
 const switchable = () => (stage?.cards.length ?? 0) > 1 || (stage?.aside.length ?? 0) > 0;
-const inList = () => listing && switchable();
+const inList = () => listing && switchable() && !sideList();
+/** At 1,280px the list stays beside the card, so the list view and its switch are not needed. */
+const media = (query) => Boolean(window.matchMedia) && matchMedia(query).matches;
+const sideList = () => media("(min-width: 1280px)") && switchable();
+/** At 1,600px the Conversation docks at the right edge instead of covering the page. */
+const docked = () => media("(min-width: 1600px)");
 
 function switchView() {
   if (fromList && !inList()) {
@@ -591,7 +596,9 @@ function drawPager(force = false) {
   const aside = stage?.aside.length ?? 0;
   const ahead = list.findIndex((card) => unread.has(card.id));
   const onList = inList();
-  const state = JSON.stringify([stage, [...unread], shown, ahead, view, onList, fromList, lit, asideOpen]);
+  const side = sideList() && view === "home";
+  if (side) lit = shown;
+  const state = JSON.stringify([stage, [...unread], shown, ahead, view, onList, side, fromList, lit, asideOpen]);
   if (state === lastPager && !force) return;
   lastPager = state;
   const holder = byId("axr-stage");
@@ -614,8 +621,9 @@ function drawPager(force = false) {
   back.hidden = view !== "home" || !aside;
   back.textContent = `${aside} aside`;
   holder.hidden = onList;
-  byId("axr-list").hidden = !onList;
-  if (onList) drawList();
+  byId("axr-list").hidden = !onList && !side;
+  root.classList.toggle("side", side);
+  if (onList || side) drawList();
   holder.classList.toggle("more-before", at > 0);
   holder.classList.toggle("more-after", at >= 0 && at < list.length - 1);
 }
@@ -971,7 +979,11 @@ async function earlier() {
 
 async function openConversation() {
   conversationPages = 1;
-  sheet.showModal();
+  if (docked()) {
+    if (!sheet.open) sheet.show();
+    sheet.classList.add("dock");
+    document.body.classList.add("docked");
+  } else sheet.showModal();
   try {
     await readRounds(undefined, true);
   } catch (failure) {
@@ -1110,6 +1122,13 @@ if (root) {
   listing = savedListing() && !location.pathname.startsWith("/cards/");
   lit = shown;
   drawPager();
+  window.matchMedia?.("(min-width: 1280px)").addEventListener("change", () => drawPager(true));
+  sheet.addEventListener("close", () => {
+    sheet.classList.remove("dock");
+    document.body.classList.remove("docked");
+  });
+  // On a window wide enough to dock it, the conversation is there from the start; Done closes it.
+  if (docked() && stage) openConversation();
   wireCardSwipes(document.querySelector('[data-view="home"]'));
   if (!stage) setReach(CLOSED);
   try {
@@ -1196,7 +1215,7 @@ if (root) {
       for (const one of sheet.querySelectorAll("[data-cv]")) one.setAttribute("aria-pressed", String(one === button));
       drawConversation(false, true);
     } else if (data.openCard) {
-      sheet.close();
+      if (!docked()) sheet.close();
       listing = false;
       fromList = false;
       openTab("home");

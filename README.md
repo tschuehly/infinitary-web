@@ -10,7 +10,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 ## What the page does
 
 - Home shows one open card at a time in the Mac's order: oldest first, so a new card goes last and a revised card keeps its place; a card the Mac raises again leads. Pick, press, reply with words, photos or files. Swipe left for the next card or right for the previous one. Vertical scrolling, interactive fields and sideways-scrolling tables keep their own gestures.
-- A wide drawing shrinks to the screen's width, so all of it shows at once. Pinch to zoom or turn the phone to read small labels.
+- A wide drawing shrinks to the screen's width, so all of it shows at once (on a desktop window it is rarely smaller than 95%). Pinch to zoom or turn the phone to read small labels.
 - Labels and display numbers a drawing places past its own edges still show: each drawing keeps a little room above and to its right for them.
 - The arrows and the count (`1/5`) sit in the top bar, left of the tabs; the aside count (`2 aside`) sits right of them. They show on Home only.
 - Tap the count to see every card as a list, as on the Mac: a dot for new cards, kind, task key, time and title. The minus puts a card aside and a note's check presses Got it. A row opens its card, and the count then reads Back to list. The page remembers the list or single-card choice on that device.
@@ -19,6 +19,8 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - A card that arrives waits last, unread, behind a dot on the arrow that leads to it; the shown card stays, as on the Mac. A card its author marks as holding its place comes up at once, unless you are answering the shown one.
 - When the shown card leaves, the first unread card comes up, else the next one, else the previous one.
 - Cards fill the phone's width without outer margins. The compact top bar and bottom message box remain visible while you read or scroll.
+- A window 1,024 px or wider shows each card at the width the Mac gives it: 560 px for a regular card, 800 px for a wide one (also when the Mac sends no width), 1,040 px for a full one, never wider than the window less 32 px. The top bar and message box line up with that column. A mouse desktop reads card text at the Mac's 14 px; a touch tablet keeps 16 px.
+- From 1,280 px the card list stays in a 320 px column left of the card instead of behind the count; the arrows still page. From 1,600 px the Conversation opens by itself as a 400 px column at the right edge; Done closes it. Phones and narrower windows are unchanged.
 - The message box sends words, photos and files to your first mate and shows the message immediately while it is sent. The attach button sits above the send button, and the field grows to 6 lines, then scrolls. The progress log is in the top bar on every tab and shows the latest line. Tap it to read the conversation, newest at the bottom.
 - Successful presses and replies show a small confirmation for three seconds. Refusals stay visible.
 - Cards and the progress log catch up automatically when the connection returns or the page comes back into view. HTTPS links in card bodies open separately in your browser or the associated app.
