@@ -269,8 +269,8 @@ button.tile { cursor: pointer; }
  * notices; the rest hold the rails, the card and the message box.
  */
 @media (min-width: 1280px) {
-  #axr { --rail: max(300px, 20vw); max-width: none; margin: 0; height: 100dvh; min-height: 0; overflow: hidden; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: 52px auto auto minmax(0, 55fr) minmax(0, 45fr) auto; }
-  body.docked #axr { grid-template-columns: var(--rail) minmax(0, 1fr) var(--rail); }
+  #axr { --rail: var(--rail-w, max(300px, 20vw)); --dock: var(--dock-w, max(300px, 20vw)); max-width: none; margin: 0; height: 100dvh; min-height: 0; overflow: hidden; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: 52px auto auto minmax(0, var(--list-a, 55fr)) minmax(0, var(--list-b, 45fr)) auto; }
+  body.docked #axr { grid-template-columns: var(--rail) minmax(0, 1fr) var(--dock); }
   #axr > .bar { grid-column: 1 / -1; grid-row: 1; flex-direction: row; align-items: center; height: 52px; padding: 0 12px; border-bottom: 1px solid var(--line-1); }
   .bar .barrow { flex: 1 1 auto; min-width: 0; }
   .bar .logrow { flex: 0 1 30%; align-items: center; margin-left: 12px; }
@@ -293,11 +293,27 @@ button.tile { cursor: pointer; }
   #axr.railed:not(.side) > main[data-view="activity"] { grid-row: 4 / 6; }
   #axr-foot { grid-column: 2; grid-row: 6; position: static; display: flex; justify-content: center; padding: 0 12px 12px; border: 0; background: transparent; }
   #axr-message { width: min(1040px, 100%); border: 1px solid var(--line-1); border-radius: 22px; background: var(--bg-1); padding: 0 6px 0 14px; }
-  #axr-message .line { display: flex; align-items: center; }
-  #axr-message textarea { min-height: 0; margin: 9px 0; }
+  /* A roomy multi-line field, as tall as the captain last dragged it; longer text grows it to half the window. */
+  #axr-message textarea { min-height: var(--msg-h, 96px); max-height: 50dvh; margin: 10px 0; font-size: 15px; line-height: 22px; }
   #axr-message .round { width: 32px; height: 32px; }
+  #axr-message .attach { align-self: start; margin-top: 10px; }
+  #axr-message .send { align-self: end; margin-bottom: 10px; }
+  /* Drag handles between the panels; the script adds them and keeps the sizes. */
+  .split { display: block; position: relative; z-index: 3; touch-action: none; background: transparent; }
+  .split::after { content: ""; position: absolute; inset: 0; margin: auto; border-radius: 2px; background: var(--line-2); opacity: 0; transition: opacity .12s; }
+  .split:hover::after, .split.drag::after, .split:focus-visible::after { opacity: 1; background: var(--accent); }
+  .split.col { width: 9px; margin-left: -4px; justify-self: end; cursor: col-resize; }
+  .split.col::after { width: 3px; height: 40px; }
+  .split.row { height: 12px; cursor: row-resize; }
+  .split.row::after { height: 3px; width: 40px; }
+  .split.rail { grid-column: 1; grid-row: 4 / 6; }
+  .split.lists { grid-column: 1; grid-row: 5; align-self: start; margin: 0 6px 0 12px; }
+  .split.msg { grid-column: 2; grid-row: 6; align-self: start; margin-top: -6px; height: 12px; }
+  #axr:not(.side) .split.lists, body:not(.docked) .split.dock { display: none; }
+  .split.dock { grid-column: 3; grid-row: 4 / 7; justify-self: start; margin-left: -4px; }
+  body.drag-split { user-select: none; }
 }
 /* The conversation is the right rail, below the bar. */
 @media (min-width: 1600px) {
-  dialog#axr-sheet[open].dock { position: fixed; inset: 52px 0 0 auto; width: max(300px, 20vw); height: auto; margin: 0; border-top: 0; border-left: 1px solid var(--line-1); border-radius: 0; }
+  dialog#axr-sheet[open].dock { position: fixed; inset: 52px 0 0 auto; width: var(--dock-w, max(300px, 20vw)); height: auto; margin: 0; border-top: 0; border-left: 1px solid var(--line-1); border-radius: 0; }
 }

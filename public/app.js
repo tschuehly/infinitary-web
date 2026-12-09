@@ -1112,10 +1112,91 @@ function openTab(name, changeHistory = true) {
   (railed() ? readActivity : READ[name])?.(true)?.catch(failed);
 }
 
+/* ---------- resizable panels (desktop frame) ---------- */
+
+const SIZES_KEY = "axr-panel-sizes";
+const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
+
+/**
+ * Each handle drags one size: the left rail, the card list's share of that rail, the message
+ * box's height, the docked conversation. The sizes are CSS variables on the page, kept in
+ * localStorage so a reload keeps them; a window narrower than the desktop frame ignores them.
+ */
+
+function wirePanels() {
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(SIZES_KEY)) ?? {}; } catch { return {}; } })();
+  const apply = (name, value) => {
+    const css = document.documentElement.style;
+    if (name === "rail") css.setProperty("--rail-w", `${value}px`);
+    if (name === "dock") css.setProperty("--dock-w", `${value}px`);
+    if (name === "lists") { css.setProperty("--list-a", `${value}fr`); css.setProperty("--list-b", `${100 - value}fr`); };
+    if (name === "msg") css.setProperty("--msg-h", `${value}px`);
+  };
+  for (const [name, value] of Object.entries(saved)) if (typeof value === "number") apply(name, value);
+  const remember = (name, value) => {
+    apply(name, value);
+    saved[name] = value;
+    try { localStorage.setItem(SIZES_KEY, JSON.stringify(saved)); } catch {}
+  };
+  // The two shared grid rows, in pixels: the card list and Activity split their sum.
+  const rows = () => getComputedStyle(root).gridTemplateRows.split(" ").slice(3, 5).map(parseFloat);
+  const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+  // For each handle: how a pointer or key position becomes a size, and the size it has now.
+  const handles = {
+    rail: { cls: "col rail", label: "Resize the left panels", now: () => parseFloat(getComputedStyle(root).gridTemplateColumns), set: (x) => clamp(Math.round(x), 220, innerWidth * 0.4), pos: (event) => event.clientX, sign: 1, vertical: false },
+    lists: { cls: "row lists", label: "Resize Cards and Activity", now: () => { const [list, activity] = rows(); return list / (list + activity) * 100; }, set: (percent) => clamp(Math.round(percent), 15, 85), pos: (event) => event.clientY, sign: 1, scale: () => 100 / rows().reduce((a, b) => a + b), vertical: true },
+    msg: { cls: "row msg", label: "Resize the message box", now: () => rect("#axr-message textarea").height, set: (px) => clamp(Math.round(px), 60, innerHeight * 0.5), pos: (event) => event.clientY, sign: -1, vertical: true },
+    dock: { cls: "col dock", label: "Resize the conversation", now: () => rect("#axr-sheet").width, set: (px) => clamp(Math.round(px), 260, innerWidth * 0.5), pos: (event) => event.clientX, sign: -1, vertical: false },
+  };
+  for (const [name, handle] of Object.entries(handles)) {
+    const bar = el("div", `split ${handle.cls}`);
+    bar.setAttribute("role", "separator");
+    bar.setAttribute("aria-orientation", handle.vertical ? "horizontal" : "vertical");
+    bar.setAttribute("aria-label", handle.label);
+    bar.tabIndex = 0;
+    bar.dataset.split = name;
+    let grab;
+    bar.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      bar.setPointerCapture(event.pointerId);
+      // The size moves by how far the pointer moved, so grabbing the handle off its edge does not jump.
+      grab = { from: handle.pos(event), size: handle.now(), scale: handle.scale?.() ?? 1 };
+      bar.classList.add("drag");
+      document.body.classList.add("drag-split");
+    });
+    bar.addEventListener("pointermove", (event) => {
+      if (bar.classList.contains("drag")) remember(name, handle.set(grab.size + (handle.pos(event) - grab.from) * handle.sign * grab.scale));
+    });
+    const stop = () => { bar.classList.remove("drag"); document.body.classList.remove("drag-split"); };
+    bar.addEventListener("pointerup", stop);
+    bar.addEventListener("pointercancel", stop);
+    // Arrow keys nudge a handle by 20px (or 5 percent); Home puts the panel back to its first size.
+    bar.addEventListener("keydown", (event) => {
+      if (event.key === "Home") {
+        event.preventDefault();
+        delete saved[name];
+        document.documentElement.style.removeProperty("--list-b");
+        document.documentElement.style.removeProperty({ rail: "--rail-w", dock: "--dock-w", lists: "--list-a", msg: "--msg-h" }[name]);
+        try { localStorage.setItem(SIZES_KEY, JSON.stringify(saved)); } catch {}
+        return;
+      }
+      const grow = { rail: "ArrowRight", dock: "ArrowLeft", lists: "ArrowDown", msg: "ArrowUp" }[name];
+      const shrink = { rail: "ArrowLeft", dock: "ArrowRight", lists: "ArrowUp", msg: "ArrowDown" }[name];
+      if (event.key !== grow && event.key !== shrink) return;
+      event.preventDefault();
+      const step = name === "lists" ? 5 : 20;
+      remember(name, handle.set(handle.now() + (event.key === grow ? step : -step)));
+    });
+    root.append(bar);
+  }
+}
+
 /* ---------- wiring ---------- */
 
 if (root) {
   sheet = byId("axr-sheet");
+  wirePanels();
   const fullscreen = byId("axr-fullscreen");
   const standalone = window.matchMedia && (matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches) || navigator.standalone;
   fullscreen.hidden = !document.fullscreenEnabled || standalone;
