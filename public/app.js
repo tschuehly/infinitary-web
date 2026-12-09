@@ -1145,6 +1145,15 @@ if (root) {
     if (byId("axr-status").textContent.startsWith(MISSING)) say("");
   });
 
+  // Pasted pictures arrive as clipboard files, never through the file input; pasted words are left to the field.
+  root.addEventListener("paste", (event) => {
+    const capsule = event.target.closest?.(".capsule");
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (!capsule || !files.length) return;
+    event.preventDefault();
+    attach(capsule, files).catch(() => say("That file could not be read."));
+  });
+
   root.addEventListener("keydown", (event) => {
     if (view === "home" && !event.target.closest("textarea, input, select")) {
       if (event.key === "Escape" && fromList && !inList()) return switchView();
