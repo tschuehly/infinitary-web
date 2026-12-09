@@ -261,17 +261,43 @@ button.tile { cursor: pointer; }
   .body { --text-xs: 11px; --text-sm: 12.5px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; }
   .reply p { font-size: 14px; }
 }
+/*
+ * From 1,280px the page takes the Mac window's frame: one 52px bar, a rail a fifth of the
+ * window wide at the left (card list over Activity), the card filling the room up to 1,040px
+ * with its body scrolling inside and its buttons in view, and the message box under it. From
+ * 1,600px the Conversation is the right rail. The grid's first rows are the bar and the two
+ * notices; the rest hold the rails, the card and the message box.
+ */
 @media (min-width: 1280px) {
-  #axr.side { --list-w: 320px; --gap: 16px; }
-  #axr.side > main[data-view="home"] { display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr); column-gap: var(--gap); align-items: start; }
+  #axr { --rail: max(300px, 20vw); max-width: none; margin: 0; height: 100dvh; min-height: 0; overflow: hidden; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: 52px auto auto minmax(0, 55fr) minmax(0, 45fr) auto; }
+  body.docked #axr { grid-template-columns: var(--rail) minmax(0, 1fr) var(--rail); }
+  #axr > .bar { grid-column: 1 / -1; grid-row: 1; flex-direction: row; align-items: center; height: 52px; padding: 0 12px; border-bottom: 1px solid var(--line-1); }
+  .bar .barrow { flex: 1 1 auto; min-width: 0; }
+  .bar .logrow { flex: 0 1 30%; align-items: center; margin-left: 12px; }
+  .bar #axr-status { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); margin: 0; z-index: 4; }
+  #axr > .reach, #axr > .off-line { grid-column: 1 / -1; margin: 6px 12px 0; }
+  #axr > .reach { grid-row: 2; }
+  #axr > .off-line { grid-row: 3; }
+  #axr > main { grid-column: 2; grid-row: 4 / 6; min-width: 0; min-height: 0; padding: 12px; overflow-y: auto; }
+  #axr > main[data-view="home"] { display: contents; }
+  #axr-stage { grid-column: 2; grid-row: 4 / 6; min-height: 0; margin: 0; padding: 12px; overflow: hidden; display: flex; flex-direction: column; align-items: center; }
+  #axr-stage .card { width: min(1040px, 100%); max-height: 100%; display: flex; flex-direction: column; }
+  #axr-stage .card .body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  #axr-stage .card > :not(.body) { flex: none; }
+  #axr-empty { grid-column: 2; grid-row: 4 / 6; }
   #axr.side #axr-stage.more-before .card::before, #axr.side #axr-stage.more-after .card::after { display: none; }
-  #axr.side #axr-list { grid-column: 1; grid-row: 1; position: sticky; top: 104px; max-height: calc(100dvh - 190px); overflow-y: auto; border: 1px solid var(--line-1); border-radius: var(--radius-l); background: var(--bg-1); padding: 0; }
-  #axr.side #axr-stage { grid-column: 2; grid-row: 1; margin: 0; padding: 0; }
   #axr.side .pager .count { display: none; }
   #axr.side .row:last-child { border-bottom: 0; }
+  #axr.side #axr-list { grid-column: 1; grid-row: 4; margin: 12px 0 0 12px; overflow-y: auto; border: 1px solid var(--line-1); border-radius: var(--radius-l); background: var(--bg-1); padding: 0; min-height: 0; }
+  #axr.railed > main[data-view="activity"] { grid-column: 1; grid-row: 5; margin: 12px 0 12px 12px; padding: 0 12px; border: 1px solid var(--line-1); border-radius: var(--radius-l); background: var(--bg-1); }
+  #axr.railed:not(.side) > main[data-view="activity"] { grid-row: 4 / 6; }
+  #axr-foot { grid-column: 2; grid-row: 6; position: static; display: flex; justify-content: center; padding: 0 12px 12px; border: 0; background: transparent; }
+  #axr-message { width: min(1040px, 100%); border: 1px solid var(--line-1); border-radius: 22px; background: var(--bg-1); padding: 0 6px 0 14px; }
+  #axr-message .line { display: flex; align-items: center; }
+  #axr-message textarea { min-height: 0; margin: 9px 0; }
+  #axr-message .round { width: 32px; height: 32px; }
 }
-/* The conversation docks at the window's right edge and the page leaves room for it. */
+/* The conversation is the right rail, below the bar. */
 @media (min-width: 1600px) {
-  body.docked { padding-right: 400px; }
-  dialog#axr-sheet[open].dock { position: fixed; inset: 0 0 0 auto; width: 400px; height: 100dvh; margin: 0; border-top: 0; border-left: 1px solid var(--line-1); border-radius: 0; }
+  dialog#axr-sheet[open].dock { position: fixed; inset: 52px 0 0 auto; width: max(300px, 20vw); height: auto; margin: 0; border-top: 0; border-left: 1px solid var(--line-1); border-radius: 0; }
 }

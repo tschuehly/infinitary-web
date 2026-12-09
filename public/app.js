@@ -495,6 +495,8 @@ const media = (query) => Boolean(window.matchMedia) && matchMedia(query).matches
 const sideList = () => media("(min-width: 1280px)") && switchable();
 /** At 1,600px the Conversation docks at the right edge instead of covering the page. */
 const docked = () => media("(min-width: 1600px)");
+/** From 1,280px Activity sits in the left rail under the card list while Home shows. */
+const railed = () => media("(min-width: 1280px)") && view === "home";
 
 function switchView() {
   if (fromList && !inList()) {
@@ -1043,10 +1045,13 @@ async function readTasks() {
 
 // Activity reads like a log: newest at the bottom, shown there on opening and kept there while new lines arrive.
 async function readActivity(toEnd = false) {
+  const rail = railed() ? document.querySelector('[data-view="activity"]') : null;
   const page = document.documentElement;
-  const atEnd = toEnd || page.scrollHeight - scrollY - innerHeight < 40;
+  const atEnd = toEnd || (rail ? rail.scrollHeight - rail.scrollTop - rail.clientHeight < 40 : page.scrollHeight - scrollY - innerHeight < 40);
   await drawActivity();
-  if (atEnd) scrollTo(0, page.scrollHeight);
+  if (!atEnd) return;
+  if (rail) rail.scrollTop = rail.scrollHeight;
+  else scrollTo(0, page.scrollHeight);
 }
 
 async function drawActivity() {
@@ -1088,16 +1093,23 @@ async function openRecord(key) {
 
 const READ = { tasks: readTasks, activity: readActivity };
 
+/** Shows the main for the current tab; on a wide Home, Activity stays up in the rail. */
+function showViews() {
+  const rail = railed();
+  root.classList.toggle("railed", rail);
+  for (const main of document.querySelectorAll("[data-view]")) main.hidden = main.dataset.view !== view && !(rail && main.dataset.view === "activity");
+}
+
 function openTab(name, changeHistory = true) {
   view = name;
   const path = name === "home" ? "/" : `/${name}`;
   if (changeHistory && location.pathname !== path) history.pushState({ tab: name }, "", path);
   for (const tab of document.querySelectorAll("[data-tab]")) tab.setAttribute("aria-selected", String(tab.dataset.tab === name));
-  for (const main of document.querySelectorAll("[data-view]")) main.hidden = main.dataset.view !== name;
+  showViews();
   if (name === "home") byId("axr-pill")?.remove();
   drawPager();
   say("");
-  READ[name]?.(true).catch(failed);
+  (railed() ? readActivity : READ[name])?.(true)?.catch(failed);
 }
 
 /* ---------- wiring ---------- */
@@ -1122,7 +1134,13 @@ if (root) {
   listing = savedListing() && !location.pathname.startsWith("/cards/");
   lit = shown;
   drawPager();
-  window.matchMedia?.("(min-width: 1280px)").addEventListener("change", () => drawPager(true));
+  window.matchMedia?.("(min-width: 1280px)").addEventListener("change", () => {
+    showViews();
+    if (railed()) readActivity(true).catch(failed);
+    drawPager(true);
+  });
+  showViews();
+  if (railed()) readActivity(true).catch(failed);
   sheet.addEventListener("close", () => {
     sheet.classList.remove("dock");
     document.body.classList.remove("docked");
@@ -1266,6 +1284,7 @@ if (root) {
   }
   async function refreshWork() {
     await READ[view]?.();
+    if (railed()) await readActivity();
     const record = byId("axr-record");
     if (record.open && record.dataset.key) await openRecord(record.dataset.key);
   }
