@@ -130,6 +130,6 @@ if (!process.stdout.isTTY)
   void watchCheckout(join(import.meta.dirname, ".."), (from, to) => {
     log(`checkout moved from ${from.slice(0, 7)} to ${to.slice(0, 7)}: exiting so the service starts the new code`);
     process.exit(0);
-  }).then((watching) => {
-    if (!watching) log("not a git checkout: changes there will not restart the server");
-  });
+  }).then((watching) =>
+    log(watching ? "restarts when its checkout moves, as when a change merges" : "not a git checkout: changes there will not restart the server"),
+  );
