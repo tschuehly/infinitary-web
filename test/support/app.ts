@@ -14,12 +14,14 @@ export const key = "abcd-efgh-jkmn-pqrs";
 export function setUp(
   decision: (signedIn: boolean) => Decision = () => ({ allow: true, via: "tailnet" }),
   folder = mkdtempSync(join(tmpdir(), "infinitary-web-")),
+  code?: string,
 ) {
   const file = join(folder, "state.json");
   const write = (state: object) => writeFileSync(file, JSON.stringify(state));
-  write(sampleState());
+  // Another server on the same folder is a restart: what the stand-in holds stays.
+  if (!existsSync(file) || code === undefined) write(sampleState());
   process.env.STANDIN_STATE = file;
-  const { app, token } = createApp({ axi: axi(standin), lanKey: key, gate: async (_c, signedIn) => decision(signedIn) });
+  const { app, token } = createApp({ axi: axi(standin), lanKey: key, gate: async (_c, signedIn) => decision(signedIn), code });
   const headers = { host: "mac:8443", origin: "https://mac:8443", "x-axr-token": token };
   const post = (path: string, data: unknown, extra: Record<string, string> = {}) =>
     app.request(path, {

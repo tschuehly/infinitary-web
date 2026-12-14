@@ -160,8 +160,37 @@ test("a confirmed press shows the card read ahead without waiting for the card l
   const before = paths.length;
   $<HTMLButtonElement>('.card [data-axr-act="save-defer"]').click();
   await waitFor(() => $("#axr-stage .card")?.dataset.axrId === "card-2-note");
-  assert.deepEqual(paths.slice(before), ["/cards/card-1-route/act"]);
+  // The card read ahead may have new thread lines, so showing it reads its thread, which nothing waits on.
+  assert.deepEqual(paths.slice(before), ["/cards/card-1-route/act", "/cards/card-2-note/thread"]);
   release();
   await waitFor(() => paths.includes("/home"));
   assert.equal($("#axr-stage .card").dataset.axrId, "card-2-note");
+});
+
+// User request: "Everything should be hot swapped": a restarted server's page needs the new key and code first, and a board change alone must reach the page.
+test("the event stream opens with the page key and code, and a board push on its own says work", async (t) => {
+  const world = setUp(undefined, undefined, "code-x");
+  const reader = (await world.app.request("/events")).body!.getReader();
+  t.after(() => reader.cancel());
+  const until = async (done: (text: string) => boolean) => {
+    let text = "";
+    const timeout = setTimeout(() => void reader.cancel(), 5000);
+    try {
+      while (!done(text)) {
+        const chunk = await reader.read();
+        assert.equal(chunk.done, false, `stream ended after: ${text}`);
+        text += new TextDecoder().decode(chunk.value);
+      }
+      return text;
+    } finally { clearTimeout(timeout); }
+  };
+  const opening = await until((text) => text.includes("event: work\n") && text.includes("event: talk\n"));
+  assert.ok(opening.startsWith("event: page\n"), "the page key is the first message");
+  assert.equal(opening.split("\n")[1], `data: ${JSON.stringify({ token: world.token, code: "code-x" })}`);
+  assert.deepEqual(await (await world.app.request("/page")).json(), { token: world.token, code: "code-x" });
+  assert.ok(world.sent().some((argv) => argv[0] === "watch" && argv[argv.indexOf("--only") + 1] === "cards,activity,tasks"), "the watch asks for the board's group");
+
+  world.write({ ...sampleState(), revision: 1, channels: ["inf:tasks:delta"] });
+  const after = await until((text) => text.includes("event: work\n"));
+  assert.ok(!after.includes("event: cards\n") && !after.includes("event: talk\n"), `only work: ${after}`);
 });

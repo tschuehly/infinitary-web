@@ -1,11 +1,11 @@
 "use strict";
 if (typeof window !== "undefined" && window.htmx) window.htmx.config.history = false;
-const token = document.querySelector('meta[name="axr-token"]').content;
+/** The server's key for a press; a restarted server has another, which the event stream and `freshKey` bring. */
+let token = document.querySelector('meta[name="axr-token"]').content;
+const pageCode = document.querySelector('meta[name="axr-code"]')?.content ?? "";
 const root = document.getElementById("axr");
 const byId = (id) => document.getElementById(id);
 
-// A message that has to outlive the reload that follows it.
-const KEPT = "axr-message";
 let statusTimer;
 function say(message, confirmation = false) {
   const status = byId("axr-status");
@@ -16,14 +16,12 @@ function say(message, confirmation = false) {
   status.classList.toggle("confirmation", confirmation);
   if (message && confirmation) statusTimer = setTimeout(() => say(""), 3000);
 }
-function reloadSaying(message, to) {
-  try {
-    sessionStorage.setItem(KEPT, message);
-  } catch {}
-  location.assign(to);
+async function freshKey() {
+  const { token: now } = await (await get("/page")).json();
+  token = now;
 }
 
-async function post(path, data) {
+async function post(path, data, again = true) {
   let answer;
   try {
     answer = await fetch(path, {
@@ -38,6 +36,11 @@ async function post(path, data) {
     });
   }
   const json = await answer.json().catch(() => ({ error: "Refused." }));
+  // A restarted server refuses the old key before it reads the press, so the press is sent once more, once.
+  if (json.code === "STALE_PAGE" && again) {
+    await freshKey();
+    return post(path, data, false);
+  }
   if (!answer.ok) throw Object.assign(new Error(json.error), { code: json.code });
   return json;
 }
@@ -346,14 +349,131 @@ function busyWith(id) {
   return touched.has(id) || Boolean(textOf(reply) || (reply && attachedTo(reply).length)) || card.contains(document.activeElement);
 }
 
+function wireBody(body) {
+  body.addEventListener("submit", (event) => event.preventDefault());
+}
+
 function adopt(card) {
   cards.set(card.dataset.axrId, card);
   localTimes(card.querySelector(".thread-list"));
-  const body = card.querySelector(".body");
-  body.addEventListener("submit", (event) => event.preventDefault());
-  showWritten(body);
+  wireBody(card.querySelector(".body"));
+  showWritten(card.querySelector(".body"));
   drawFooter(card);
   setOff(card);
+}
+
+/** The offer and the opening a version names; a new opening is a new question, so its picks do not carry over. */
+const openingOf = (version = "") => version.split("/")[1] ?? "";
+
+/** What a person changed in a body, by question name: only changes, so a control they left alone follows the new proposal. */
+function picksOf(body) {
+  const picks = [];
+  for (const control of body.querySelectorAll("input[name], select[name], textarea[name]")) {
+    const name = control.getAttribute("name");
+    if (control.type === "checkbox" || control.type === "radio") {
+      if (control.checked === control.defaultChecked) continue;
+      picks.push({ name, value: control.value, checked: control.checked, written: control.axrWritten?.value ?? "" });
+    } else if (control.tagName === "SELECT") {
+      const chosen = control.selectedOptions[0];
+      if (!chosen || chosen.defaultSelected) continue;
+      picks.push({ name, value: chosen.value, label: chosen.textContent, written: control.axrWritten?.value ?? "" });
+    } else if (control.value !== control.defaultValue) picks.push({ name, value: control.value, text: true });
+  }
+  return picks;
+}
+
+/** A pick whose question or choice no longer exists is dropped: that question starts at the new proposal. */
+function putPicks(body, picks) {
+  for (const pick of picks) {
+    const controls = [...body.querySelectorAll("input[name], select[name], textarea[name]")].filter((one) => one.getAttribute("name") === pick.name);
+    if (pick.text) {
+      const field = controls.find((one) => one.type !== "checkbox" && one.type !== "radio" && one.tagName !== "SELECT");
+      if (field) field.value = pick.value;
+    } else if (pick.label !== undefined) {
+      const select = controls.find((one) => one.tagName === "SELECT");
+      const option = select && [...select.options].find((one) => one.value === pick.value && one.textContent === pick.label);
+      if (option) {
+        option.selected = true;
+        if (isWriteIn(option)) writtenFor(select).value = pick.written;
+      }
+    } else {
+      const box = controls.find((one) => one.value === pick.value && (one.type === "checkbox" || one.type === "radio"));
+      if (!box) continue;
+      box.checked = pick.checked;
+      if (pick.checked && isWriteIn(box)) writtenFor(box).value = pick.written;
+    }
+  }
+}
+
+/** Every scrollable place a redraw could move: the page, the card's ancestors and its body. */
+function scrollsOf(card) {
+  const places = [document.scrollingElement, card.querySelector(".body")];
+  for (let node = card.parentElement; node; node = node.parentElement) places.push(node);
+  return places.filter(Boolean).map((node) => [node, node.scrollTop]);
+}
+
+/** A text field in the body that has the cursor: a redraw there would pull the words from under it. */
+const typingInBody = (card) =>
+  card.contains(document.activeElement) && card.querySelector(".body").contains(document.activeElement) &&
+  document.activeElement.matches("input:not([type=checkbox], [type=radio]), textarea");
+
+/**
+ * Draws a revised card over the one on the page, in place: the head, title, notes, body, steps and
+ * buttons change; the reply box, its words and attachments, the thread and the caret are the same
+ * nodes. Picks stay by question name within one opening, and the scroll stays where it was.
+ */
+function redraw(card, fresh) {
+  const id = card.dataset.axrId;
+  const sameOpening = openingOf(card.dataset.axrVersion) === openingOf(fresh.dataset.axrVersion);
+  const picks = sameOpening ? picksOf(card.querySelector(".body")) : [];
+  const oldBody = card.querySelector(".body");
+  const scrolls = scrollsOf(card);
+  card.dataset.axrVersion = fresh.dataset.axrVersion;
+  card.dataset.width = fresh.dataset.width;
+  const face = card.querySelector(".face");
+  const freshFace = fresh.querySelector(".face");
+  face.querySelector(".head").replaceWith(freshFace.querySelector(".head"));
+  face.querySelector("h1").replaceWith(freshFace.querySelector("h1"));
+  for (const note of face.querySelectorAll(":scope > .note")) note.remove();
+  const body = face.querySelector(".body");
+  body.before(...freshFace.querySelectorAll(":scope > .note"));
+  const steps = face.querySelector(":scope > .steps");
+  steps?.remove();
+  const freshBody = freshFace.querySelector(".body");
+  body.replaceWith(freshBody);
+  freshBody.after(...freshFace.querySelectorAll(":scope > .steps"));
+  card.querySelector(".actions").replaceWith(fresh.querySelector(".actions"));
+  wireBody(freshBody);
+  if (!sameOpening) {
+    touched.delete(id);
+    delete card.dataset.step;
+  }
+  putPicks(freshBody, picks);
+  showWritten(freshBody);
+  applyKey(card);
+  drawFooter(card);
+  setOff(card);
+  for (const [node, top] of scrolls) (node === oldBody ? freshBody : node).scrollTop = top;
+}
+
+/** The task key in a card's head, from the board the list was read with. */
+function applyKey(card) {
+  const key = stage?.cards.concat(stage.aside).find((row) => row.id === card.dataset.axrId)?.taskKey;
+  const head = card.querySelector(".head");
+  const have = head.querySelector(".key");
+  if (key && have) have.textContent = key;
+  else if (key) head.querySelector(".chip").after(el("span", "key", key));
+  else have?.remove();
+}
+
+/** A body field with the cursor holds a redraw back; it draws once the cursor leaves. */
+let waitingOnField = false;
+function settle(card, fresh) {
+  if (typingInBody(card)) {
+    waitingOnField = true;
+    return;
+  }
+  redraw(card, fresh);
 }
 
 async function fetchCard(id) {
@@ -468,11 +588,21 @@ async function show(id) {
   drawPager();
   const holder = byId("axr-stage");
   if (!id) return holder.replaceChildren();
-  const card = cards.get(id) ?? (await fetchCard(id));
+  const held = cards.get(id);
+  const card = held ?? (await fetchCard(id));
   if (turn !== showing) return;
-  if (!cards.has(id)) adopt(card);
-  holder.replaceChildren(card);
+  if (!held) adopt(card);
+  // A card read ahead or answered earlier may have been revised, or have new thread lines, since.
+  else if (versionIn(id) && held.dataset.axrVersion !== versionIn(id)) {
+    const fresh = await fetchCard(id);
+    if (turn !== showing) return;
+    if (fresh) redraw(held, fresh);
+  }
+  // A card already there is left alone: putting it in again would reset its scroll and drop the focus in it.
+  if (holder.firstElementChild !== card || holder.childElementCount > 1) holder.replaceChildren(card);
+  applyKey(card);
   threadToFoot(card);
+  if (held) readThread(card).catch(failed);
   for (const capsule of card.querySelectorAll(".capsule")) grow(capsule);
   setOff(card);
   readAhead(cardAfter(id));
@@ -726,26 +856,25 @@ async function readHomeOnce() {
   const holding = now.cards.filter((card) => card.holdsPlace).map((card) => card.id);
   const decide = () =>
     nextShown({ was, known, now: idsOf(now.cards), shown, answering: Boolean(shown) && busyWith(shown), unread: [...unread], holding });
-  const stale = (id) => !cards.has(id) || (changed(id) && !busyWith(id));
+  const stale = (id) => !cards.has(id) || (id === shown && changed(id));
 
   let next = decide();
   const fetched = next && stale(next) ? await fetchCard(next) : undefined;
   // The person may have started answering while that card was read.
   next = decide();
   if (fetched && fetched.dataset.axrId === next && stale(next)) {
-    touched.delete(next);
-    adopt(fetched);
+    if (cards.has(next)) settle(cards.get(next), fetched);
+    else adopt(fetched);
   }
-  if (shown && next === shown && cards.has(shown)) {
-    if (!open.has(shown) && busyWith(shown)) say("This card is not open any more.");
-    else if (changed(shown) && busyWith(shown)) say("This card changed. Reload to see it; a press now is refused.");
-  }
-  // A card answered elsewhere, or redrawn, stays only while words or picks on it would be lost.
+  if (shown && next === shown && cards.has(shown) && !open.has(shown) && busyWith(shown)) say("This card is not open any more.");
   for (const id of [...cards.keys()]) {
-    if (id === next || (open.has(id) && (!changed(id) || busyWith(id)))) continue;
+    if (id === next || open.has(id)) continue;
     cards.delete(id);
     touched.delete(id);
   }
+  // The card head's task key follows the board, which a push may change with no card change.
+  const drawnCard = current();
+  if (drawnCard) applyKey(drawnCard);
 
   const holder = byId("axr-stage");
   if (next !== shown || (current() ?? null) !== holder.firstElementChild) {
@@ -809,9 +938,11 @@ async function press(card, button) {
     }
     await readHome();
   } catch (failure) {
-    // Closed or unreachable leaves the card as it is; a refusal means it may have changed.
-    if (failure.code === "REFUSED" || failure.code === "STALE_PAGE") reloadSaying(failure.message, path);
-    else failed(failure);
+    // Closed or unreachable leaves the card as it is; a refusal means it changed: it is drawn again, picks kept.
+    if (failure.code === "REFUSED") {
+      await readHome().catch(failed);
+      say(stage?.cards.concat(stage.aside).some((row) => row.id === id) ? "This card changed. Check it and press again." : "This card is not open any more.");
+    } else failed(failure);
   }
   delete card.dataset.pressing;
 }
@@ -1267,6 +1398,80 @@ function wirePanels() {
   }
 }
 
+/* ---------- new page code ---------- */
+
+const RETURN = "axr-return";
+
+/** Words, attachments, picks, a press under way or a sheet open: reloading now would lose or interrupt them. */
+function inUse() {
+  const capsules = [...cards.values()].map((card) => card.querySelector("[data-axr-reply]")).filter(Boolean);
+  capsules.push(document.querySelector("#axr-message"));
+  const cardOpen = current();
+  return (
+    capsules.some((capsule) => capsule && (textOf(capsule) || attachedTo(capsule).length)) ||
+    touched.size > 0 ||
+    pendingTalk.length > 0 ||
+    [...cards.values()].some((card) => card.dataset.pressing || card.contains(document.activeElement) && typingInBody(card)) ||
+    (sheet.open && !docked()) ||
+    byId("axr-record").open ||
+    sheetOpen(cardOpen)
+  );
+}
+
+/** The tab is the address; the card, the list mode and where it was scrolled go through the reload. */
+function keepPlace() {
+  try {
+    sessionStorage.setItem(RETURN, JSON.stringify({
+      shown, listing, fromList, lit, y: scrollY,
+      body: current()?.querySelector(".body")?.scrollTop ?? 0,
+    }));
+  } catch {}
+}
+
+async function returnToPlace() {
+  let kept;
+  try {
+    kept = JSON.parse(sessionStorage.getItem(RETURN) ?? "null");
+    sessionStorage.removeItem(RETURN);
+  } catch {}
+  if (!kept) return;
+  const rows = [...(stage?.cards ?? []), ...(stage?.aside ?? [])];
+  if (kept.listing !== undefined) listing = kept.listing && !location.pathname.startsWith("/cards/");
+  fromList = Boolean(kept.fromList);
+  if (kept.lit && rows.some((row) => row.id === kept.lit)) lit = kept.lit;
+  if (kept.shown && kept.shown !== shown && stage?.cards.some((row) => row.id === kept.shown)) await show(kept.shown);
+  drawPager(true);
+  // The page is still settling (notices, fonts, the card's own reads) and moves what was just restored, so the
+  // place is set again each frame for a second, until the person scrolls.
+  let moved = false;
+  for (const name of ["wheel", "touchstart", "keydown", "pointerdown"]) addEventListener(name, () => { moved = true; }, { once: true, passive: true, capture: true });
+  const until = performance.now() + 1000;
+  const set = () => {
+    if (moved) return;
+    const body = current()?.querySelector(".body");
+    if (body && body.scrollTop !== kept.body) body.scrollTop = kept.body;
+    if (Math.abs(scrollY - kept.y) > 1) scrollTo(0, kept.y);
+    if (performance.now() < until) requestAnimationFrame(set);
+  };
+  set();
+}
+
+let swapping;
+/** New page code reloads the page once nothing on it would be lost, back where it was. */
+function swapWhenIdle(code) {
+  if (swapping) return;
+  try {
+    if (sessionStorage.getItem("axr-swapped") === code) return;
+  } catch {}
+  swapping = setInterval(() => {
+    if (inUse()) return;
+    clearInterval(swapping);
+    try { sessionStorage.setItem("axr-swapped", code); } catch {}
+    keepPlace();
+    location.reload();
+  }, 500);
+}
+
 /* ---------- wiring ---------- */
 
 if (root) {
@@ -1308,13 +1513,19 @@ if (root) {
   if (docked() && stage) openConversation();
   wireCardSwipes(document.querySelector('[data-view="home"]'));
   if (!stage) setReach(CLOSED);
-  try {
-    say(sessionStorage.getItem(KEPT) ?? "");
-    sessionStorage.removeItem(KEPT);
-  } catch {}
-
+  returnToPlace().catch(failed);
   window.addEventListener("popstate", () => openTab(["/tasks", "/activity", "/admin"].includes(location.pathname) ? location.pathname.slice(1) : "home", false));
   if (["/tasks", "/activity", "/admin"].includes(location.pathname)) openTab(location.pathname.slice(1), false);
+  // The cursor left a body field: a revision it held back draws now.
+  root.addEventListener("focusout", () => {
+    if (!waitingOnField) return;
+    setTimeout(() => {
+      const card = current();
+      if (card && typingInBody(card)) return;
+      waitingOnField = false;
+      readHome().catch(failed);
+    });
+  });
   root.addEventListener("input", (event) => {
     const capsule = event.target.closest(".capsule");
     if (capsule && event.target.type === "file") return;
@@ -1456,6 +1667,7 @@ if (root) {
     if (card && stage?.cards.some((row) => row.id === shown)) await readThread(card);
   }
   async function refreshWork() {
+    await readHome();
     await READ[view]?.();
     if (railed()) await readActivity();
     const record = byId("axr-record");
@@ -1474,6 +1686,12 @@ if (root) {
     } else await readTalk();
   });
   on("work", refreshWork);
+  // The stream's first message after a restart carries the new key and the page code it serves.
+  events.addEventListener("page", (event) => {
+    const now = JSON.parse(event.data);
+    token = now.token;
+    if (pageCode && now.code && now.code !== pageCode) swapWhenIdle(now.code);
+  });
   events.addEventListener("closed", () => setReach(CLOSED));
   events.addEventListener("error", () => setReach(LOST));
   function catchUp() {

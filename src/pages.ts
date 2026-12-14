@@ -6,7 +6,7 @@ export function escape(text: string): string {
   return text.replace(/[&<>"']/g, (one) => `&#${one.charCodeAt(0)};`);
 }
 
-export function page(title: string, token: string, content: string): string {
+export function page(title: string, token: string, content: string, code = ""): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -18,6 +18,7 @@ export function page(title: string, token: string, content: string): string {
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="/icons/180.png">
 <meta name="axr-token" content="${token}">
+<meta name="axr-code" content="${code}">
 <title>${escape(title)}</title>
 <link rel="stylesheet" href="/app.css">
 <script src="/htmx.js" defer></script>

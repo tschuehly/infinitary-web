@@ -58,7 +58,8 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   const revision = now.revision ?? 0;
   const moved = flags["--after"] !== undefined && Number(flags["--after"]) !== revision;
   // `events` are `inf:event` summaries, the payload as a JSON string; without any, a card changed.
-  const changes = (now.events ?? [undefined]).map((event) =>
+  // `channels` are changes on their own channel, such as `inf:tasks`, which arrive with no `inf:event` beside them.
+  const changes = now.channels ? now.channels.map((channel) => ({ cursor: revision, channel })) : (now.events ?? [undefined]).map((event) =>
     event ? { cursor: revision, channel: "inf:event", summary: JSON.stringify(event) } : { cursor: revision, channel: "inf:cards" },
   );
   print({ cursor: revision, changes: moved ? changes : [] });

@@ -262,8 +262,8 @@ export function axi(command: string) {
     /** Without a cursor it answers at once with one; with one it waits for the next change. */
     watch(after: Watched["cursor"], signal: AbortSignal): Promise<Watched> {
       const from = after === undefined ? ["--for", "0"] : ["--for", "50", "--after", String(after)];
-      // `activity` is `inf:event`, which carries the conversation and task changes.
-      return run(["watch", "--only", "cards,activity", ...from, "--json"], signal);
+      // `activity` is `inf:event`, which carries the conversation and task changes; `tasks` is the board itself.
+      return run(["watch", "--only", "cards,activity,tasks", ...from, "--json"], signal);
     },
   };
 }

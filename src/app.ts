@@ -1,5 +1,5 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
@@ -56,6 +56,18 @@ const file = (name: string) => {
 const asset = (name: string) => file(name).toString("utf8");
 const STYLES = ["vendor/tokens.css", "vendor/fonts.css", "vendor/card.css", "app.css"];
 for (const name of [...STYLES, "lanes.js", "app.js"]) file(name);
+/**
+ * Names the page code this process serves: the public files and the server's own source, which draws the
+ * fragments. A page that was drawn by another code reloads itself when idle (see `public/app.js`).
+ */
+function codeOf(): string {
+  const hash = createHash("sha256");
+  for (const name of [...STYLES, "lanes.js", "app.js"]) hash.update(file(name));
+  const source = new URL("./", import.meta.url);
+  for (const name of readdirSync(source).filter((one) => one.endsWith(".ts")).sort())
+    hash.update(readFileSync(new URL(name, source)));
+  return hash.digest("base64url").slice(0, 16);
+}
 const FONTS = new Set(
   ["spacegrotesk", "jetbrainsmono-normal", "jetbrainsmono-italic"].flatMap((face) => [
     `${face}-latin.woff2`,
@@ -94,6 +106,8 @@ export type Options = {
   /** The Mac's admin approval service; without it the Admin tab says it is not reachable. */
   admin?: Admin;
   log?: (line: string) => void;
+  /** Names the page code; a test sets it to stand for a merged change. */
+  code?: string;
 };
 
 export function sameKey(typed: string, key: string): boolean {
@@ -103,7 +117,7 @@ export function sameKey(typed: string, key: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function createApp({ axi: direct, gate, lanKey, admin, log = () => {} }: Options) {
+export function createApp({ axi: direct, gate, lanKey, admin, log = () => {}, code = codeOf() }: Options) {
   const token = randomBytes(24).toString("base64url");
   // Derived from the key, so a restart keeps devices signed in and a new key signs them out.
   const session = createHmac("sha256", lanKey).update("infinitary-web session").digest("base64url");
@@ -138,7 +152,7 @@ export function createApp({ axi: direct, gate, lanKey, admin, log = () => {} }: 
     }
   }
   const send = (c: Context, title: string, content: string, status: 200 | 401 | 404 | 502 = 200) =>
-    c.html(page(title, token, content), status);
+    c.html(page(title, token, content, code), status);
 
   app.use(async (c, next) => {
     c.header("Content-Security-Policy", POLICY);
@@ -164,7 +178,7 @@ export function createApp({ axi: direct, gate, lanKey, admin, log = () => {} }: 
       if (c.req.header("origin") !== `https://${host}`) return c.text("Refused: another site.", 403);
       const given =
         c.req.header("x-axr-token") ?? (path === "/signin" ? String((await c.req.parseBody()).token ?? "") : "");
-      if (given !== token) return c.json({ error: "This page is old. Reload it.", code: "STALE_PAGE" }, 403);
+      if (given !== token) return c.json({ error: "This page is old.", code: "STALE_PAGE" }, 403);
     }
     await next();
   });
@@ -193,6 +207,9 @@ export function createApp({ axi: direct, gate, lanKey, admin, log = () => {} }: 
     if (!FONTS.has(name)) return c.notFound();
     return c.body(file(`fonts/${name}`), 200, { "Content-Type": "font/woff2", "Cache-Control": "max-age=31536000" });
   });
+
+  // A page that kept its key across a server restart asks for the new one here, then sends its press again.
+  app.get("/page", (c) => c.json({ token, code }));
 
   app.get("/signin", (c) => send(c, "Sign in", signInPage(token, false)));
   app.post("/signin", async (c) => {
@@ -454,6 +471,8 @@ export function createApp({ axi: direct, gate, lanKey, admin, log = () => {} }: 
           talking = false;
         }
       }
+      // First, so a page that outlived a restart learns the new key and code before anything else.
+      await stream.writeSSE({ event: "page", data: JSON.stringify({ token, code }) });
       const write = (event: string) => {
         if (event === "talk") void sendTalk();
         else void stream.writeSSE({ event, data: "" });

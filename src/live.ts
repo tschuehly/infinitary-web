@@ -16,6 +16,8 @@ function eventsOf(changes: Changes): LiveEvent[] {
   const events = new Set<LiveEvent>();
   for (const { channel, summary = "" } of changes) {
     if (channel === "inf:cards:thread") events.add("thread");
+    // The board alone: no task event comes with it, yet Tasks, a record and a card head's key read it.
+    else if (channel === "inf:tasks" || channel === "inf:tasks:delta") events.add("work");
     else if (channel === "inf:cards") events.add("cards");
     else if (TALK.test(summary)) events.add("talk");
     else if (WORK.test(summary)) events.add("work");
