@@ -134,7 +134,7 @@ or its certificates.
 
 - A program on the Mac never does just by being on the Mac.
 - Over Tailscale: a device signed in with `login`, not tagged. Open `https://<the Mac's tailnet name>:8443`.
-  The server fetches the certificate with `tailscale cert` (HTTPS Certificates must be on in the Tailscale admin console) and renews it daily.
+  The server fetches the certificate with `tailscale cert` (HTTPS Certificates must be on in the Tailscale admin console) and renews it daily. Until Tailscale has one, as just after the Mac starts, it asks again every 30 seconds.
 - On the local network, only with `"lan": true`: a device in the same IPv4 subnet that has typed the key once. Open `https://<the Mac's LAN address>:8443`.
   The server writes the key to `lan-key` in the config folder on first start.
   By default the certificate is self-signed and the browser warns. For a trusted installed app, configure a CA-signed certificate as described above; do not bypass certificate warnings.

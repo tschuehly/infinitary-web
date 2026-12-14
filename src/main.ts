@@ -13,7 +13,7 @@ import { createApp } from "./app.ts";
 import { axi } from "./axi.ts";
 import { behindAccess, cloudflareAccess, cloudflareSettings, serveCloudflare } from "./cloudflare.ts";
 import { watchCheckout } from "./restart.ts";
-import { parseCertificate, tailscale } from "./tailscale.ts";
+import { keepCertificate, parseCertificate, tailscale } from "./tailscale.ts";
 
 const run = promisify(execFile);
 const folder = process.env.INFINITARY_WEB_CONFIG ?? join(homedir(), ".config", "infinitary-web");
@@ -57,18 +57,21 @@ chmodSync(certKeyFile, 0o600);
 const ownCertificate = { cert: readFileSync(certFile), key: readFileSync(certKeyFile) };
 
 let tailnetCertificate: { name: string; context: SecureContext } | undefined;
-async function renewTailnetCertificate() {
-  try {
-    const { domain, pem } = await network.certificate();
+let saidMissing = false;
+// In the background: Tailscale may take long to say it has none, and the local network must not wait on it.
+keepCertificate(
+  network.certificate,
+  ({ domain, pem }) => {
     tailnetCertificate = { name: domain, context: createSecureContext(parseCertificate(pem)) };
+    saidMissing = false;
     log(`tailnet: https://${domain}:${port}`);
-  } catch {
-    log("tailnet: no Tailscale certificate (is Tailscale on, with HTTPS Certificates enabled?)");
-  }
-}
-// Not awaited: Tailscale may take long to say it has none, and the local network must not wait on it.
-void renewTailnetCertificate();
-setInterval(renewTailnetCertificate, 24 * 60 * 60 * 1000).unref();
+  },
+  () => {
+    if (!saidMissing)
+      log("tailnet: no Tailscale certificate (is Tailscale on, with HTTPS Certificates enabled?); asking again every 30 s");
+    saidMissing = true;
+  },
+);
 
 function interfaces(): Interface[] {
   return Object.entries(networkInterfaces()).flatMap(([name, addresses]) =>

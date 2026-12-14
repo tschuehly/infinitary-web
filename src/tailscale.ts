@@ -55,3 +55,26 @@ export function tailscale(command: string) {
     },
   };
 }
+
+/**
+ * Hands Tailscale's certificate to `use`, asking again every `retry` ms until there is one, then every `renew` ms.
+ * At login the service can start before Tailscale has a certificate, and a single try left the tailnet without one.
+ */
+export function keepCertificate(
+  certificate: () => Promise<{ domain: string; pem: string }>,
+  use: (got: { domain: string; pem: string }) => void,
+  missing: () => void,
+  { retry = 30_000, renew = 24 * 60 * 60 * 1000 } = {},
+): void {
+  const attempt = async () => {
+    let wait = renew;
+    try {
+      use(await certificate());
+    } catch {
+      missing();
+      wait = retry;
+    }
+    setTimeout(attempt, wait).unref();
+  };
+  void attempt();
+}
