@@ -1,4 +1,5 @@
 import { type Card, type Reply, type Round, type LastTurn, type TaskLine, type FeedLine, type TaskRecord, versionOf } from "./axi.ts";
+import type { AdminRequest } from "./admin.ts";
 import { cleanBody, isLivePreview } from "./clean.ts";
 
 export function escape(text: string): string {
@@ -33,6 +34,7 @@ ${content}
 const ICONS = {
   home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   tasks: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+  admin: '<path d="M20 13c0 5-3.5 7.5-7.7 8.97a1 1 0 0 1-.6-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
   activity: '<path d="M22 12h-2.5a2 2 0 0 0-1.9 1.5l-2.4 8.4a.25.25 0 0 1-.5 0L9.2 2.2a.25.25 0 0 0-.5 0l-2.4 8.4A2 2 0 0 1 4.5 12H2"/>',
   attach: '<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
   send: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
@@ -164,6 +166,53 @@ function elapsed(at: number): string {
 export function activityFragment(lines: FeedLine[]): string {
   return lines.map((line) => `<div class="event ${escape(line.kind)}"><i></i><span>${line.taskKey ? `<span class="key">${escape(line.taskKey)}</span>` : ""}${escape(line.text)}</span><span class="age">${elapsed(line.at)}</span></div>`).join("") || '<p class="empty">No activity yet</p>';
 }
+export type AdminView = {
+  /** Where the page is opened from: only the Cloudflare address may decide. */
+  via: string | undefined;
+  /** When the browser's Access sign-in happened (epoch seconds); absent counts as too old. */
+  signedInAt: number | undefined;
+  now: number;
+  /** The service refuses a token older than this. */
+  maxAge: number;
+};
+
+/** Seconds of the service's token limit kept for reading and pressing; a sign-in older than the rest is asked again. */
+const PRESS_SECONDS = 30;
+
+export function adminFragment(requests: AdminRequest[] | undefined, view: AdminView): string {
+  if (!requests) return '<p class="empty">The admin service on the Mac is not reachable</p>';
+  if (!requests.length) return '<p class="empty">No admin requests wait for approval</p>';
+  const deciding = view.via === "cloudflare" && requests.some((one) => !one.approveUrl);
+  const age = view.signedInAt === undefined ? Infinity : Math.max(0, view.now - view.signedInAt);
+  const fresh = age <= view.maxAge - PRESS_SECONDS;
+  const left = Math.round(view.maxAge - age);
+  const notes: string[] = [];
+  if (view.via !== "cloudflare" && requests.some((one) => !one.approveUrl))
+    notes.push('<p class="admin-note">Read-only here. Open this page on the Cloudflare address to approve.</p>');
+  if (deciding)
+    notes.push(
+      fresh
+        ? `<p class="admin-note">Signed in ${Math.round(age)} s ago: approve within ${left} s, or sign in again.</p>`
+        : `<p class="admin-note warn"><b>Your sign-in is too old to approve.</b> <a href="/cdn-cgi/access/logout">Sign in again</a>, then open Admin again.</p>`,
+    );
+  const rows = requests.map((one) => {
+    const command = one.argv.join(" ");
+    const facts = [["Folder", one.cwd], ["Reason", one.reason], ["Task", one.task]]
+      .filter(([, value]) => value)
+      .map(([name, value]) => `<dt>${name}</dt><dd>${escape(value!)}</dd>`)
+      .join("");
+    let action = "";
+    if (one.approveUrl)
+      action = `<a class="choice primary" href="${escape(one.approveUrl)}" target="_blank" rel="noopener">Open the approval page</a>`;
+    else if (view.via === "cloudflare") {
+      const attrs = `data-admin-id="${escape(one.id)}" data-digest="${escape(one.digest)}"${fresh ? "" : " disabled"}`;
+      action = `<button type="button" class="choice primary" data-admin="approve" ${attrs}>Approve</button><button type="button" class="choice" data-admin="refuse" ${attrs}>Refuse</button>`;
+    }
+    return `<article class="admin-request" id="axr-admin-${escape(one.id)}"><code class="command">${escape(command)}</code><dl>${facts}<dt>Asked</dt><dd>${elapsed(one.requestedAt)}</dd></dl>${action ? `<footer class="actions">${action}</footer>` : ""}</article>`;
+  });
+  return notes.join("") + rows.join("");
+}
+
 export function recordFragment(task: TaskRecord): string {
   const facts = [["Status", task.activity || task.status], ["Goal", task.goal], ["Outcome", task.outcome], ["Waits for", task.blocked_by?.join(", ")]];
   return `<div class="record"><span class="key">${escape(task.key)}</span><h3>${escape(task.title)}</h3><dl>${facts.filter(([, value]) => value).map(([name, value]) => `<dt>${escape(name!)}</dt><dd>${escape(value!)}</dd>`).join("")}</dl></div>`;
@@ -220,8 +269,8 @@ type Stage = { cards: Row[]; aside: Row[] };
 
 /** The whole page: top bar, the three tabs, the message box and the Conversation sheet. */
 export function homePage(stage: Stage | undefined, card: string): string {
-  const tab = (name: "home" | "tasks" | "activity", label: string) =>
-    `<button type="button" role="tab" data-tab="${name}" aria-label="${label}" aria-selected="${name === "home"}">${icon(name)}</button>`;
+  const tab = (name: "home" | "tasks" | "activity" | "admin", label: string) =>
+    `<button type="button" role="tab" data-tab="${name}" aria-label="${label}" aria-selected="${name === "home"}">${icon(name)}${name === "admin" ? '<b class="badge" id="axr-admin-count" hidden></b>' : ""}</button>`;
   return `<div id="axr" data-stage="${escape(JSON.stringify(stage ?? null))}">
 <nav class="bar" id="axr-bar"><div class="barrow">
 <div id="axr-pager" class="pager" hidden>
@@ -229,7 +278,7 @@ export function homePage(stage: Stage | undefined, card: string): string {
 <button type="button" class="count" id="axr-list-switch" aria-label="Show all cards as a list"></button>
 <button type="button" data-page="1" aria-label="Next card">${icon("right")}<i class="dot" hidden></i></button>
 </div>
-<div class="strip" role="tablist">${tab("home", "Home")}${tab("tasks", "Tasks")}${tab("activity", "Activity")}</div>
+<div class="strip" role="tablist">${tab("home", "Home")}${tab("tasks", "Tasks")}${tab("activity", "Activity")}${tab("admin", "Admin")}</div>
 <div class="side"><button type="button" class="aside" hidden></button></div>
 </div>
 <div class="logrow"><div id="axr-talk" hidden>
@@ -246,6 +295,7 @@ export function homePage(stage: Stage | undefined, card: string): string {
 </main>
 <main data-view="tasks" hidden></main>
 <main data-view="activity" hidden></main>
+<main data-view="admin" hidden></main>
 <div id="axr-foot">
 ${capsule('id="axr-message"', "Message to your first mate", "Give your first mate a task", true)}
 </div>

@@ -1091,7 +1091,31 @@ async function openRecord(key) {
   record.showModal();
 }
 
-const READ = { tasks: readTasks, activity: readActivity };
+/* Admin requests: the list, and the count on the tab. Words are set as text; the server draws the buttons. */
+async function readAdminCount() {
+  const badge = byId("axr-admin-count");
+  if (!badge) return;
+  const { count } = await (await get("/admin/count")).json();
+  badge.textContent = count > 99 ? "99+" : String(count ?? "");
+  badge.hidden = !count;
+}
+async function readAdmin() {
+  await htmx.ajax("GET", "/fragments/admin", { target: document.querySelector('[data-view="admin"]'), swap: "innerMorph" });
+  await readAdminCount();
+}
+async function decideAdmin(button) {
+  const buttons = document.querySelectorAll("[data-admin-id]");
+  for (const one of buttons) one.disabled = true;
+  try {
+    await post(`/admin/requests/${button.dataset.adminId}/${button.dataset.admin}`, { digest: button.dataset.digest });
+    say(button.dataset.admin === "approve" ? "Approved. It runs now." : "Refused.", true);
+  } catch (failure) {
+    say(failure.message);
+  }
+  await readAdmin().catch(failed);
+}
+
+const READ = { tasks: readTasks, activity: readActivity, admin: readAdmin };
 
 /** Shows the main for the current tab; on a wide Home, Activity stays up in the rail. */
 function showViews() {
@@ -1109,7 +1133,7 @@ function openTab(name, changeHistory = true) {
   if (name === "home") byId("axr-pill")?.remove();
   drawPager();
   say("");
-  (railed() ? readActivity : READ[name])?.(true)?.catch(failed);
+  (name === "admin" || !railed() ? READ[name] : readActivity)?.(true)?.catch(failed);
 }
 
 /* ---------- resizable panels (desktop frame) ---------- */
@@ -1235,8 +1259,8 @@ if (root) {
     sessionStorage.removeItem(KEPT);
   } catch {}
 
-  window.addEventListener("popstate", () => openTab(location.pathname === "/tasks" ? "tasks" : location.pathname === "/activity" ? "activity" : "home", false));
-  if (location.pathname === "/tasks" || location.pathname === "/activity") openTab(location.pathname.slice(1), false);
+  window.addEventListener("popstate", () => openTab(["/tasks", "/activity", "/admin"].includes(location.pathname) ? location.pathname.slice(1) : "home", false));
+  if (["/tasks", "/activity", "/admin"].includes(location.pathname)) openTab(location.pathname.slice(1), false);
   root.addEventListener("input", (event) => {
     const capsule = event.target.closest(".capsule");
     if (capsule && event.target.type === "file") return;
@@ -1307,7 +1331,8 @@ if (root) {
     const data = button.dataset;
     const card = button.closest(".card");
     const capsule = button.closest(".capsule");
-    if (data.tab) openTab(data.tab);
+    if (data.admin) decideAdmin(button);
+    else if (data.tab) openTab(data.tab);
     else if (data.close !== undefined) button.closest("dialog").close();
     else if (data.cv) {
       segment = data.cv;
@@ -1389,6 +1414,12 @@ if (root) {
     readTalk().catch(failed);
     refreshWork().catch(failed);
   }
+  // Requests arrive without an event, so the count and the open list are read again every few seconds.
+  setInterval(() => {
+    if (document.hidden) return;
+    (view === "admin" ? readAdmin() : readAdminCount()).catch(() => {});
+  }, 10_000);
+  readAdminCount().catch(() => {});
   window.addEventListener("online", catchUp);
   window.addEventListener("offline", () => setReach(LOST));
   events.addEventListener("ping", () => { if (off && byId("axr-reach").textContent.startsWith(LOST)) catchUp(); });

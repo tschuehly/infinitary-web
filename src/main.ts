@@ -8,6 +8,7 @@ import { createSecureContext, type SecureContext } from "node:tls";
 import { promisify } from "node:util";
 import { serve } from "@hono/node-server";
 import { decide, type Interface, plainAddress } from "./access.ts";
+import { adminService } from "./admin.ts";
 import { createApp } from "./app.ts";
 import { axi } from "./axi.ts";
 import { behindAccess, cloudflareAccess, cloudflareSettings, serveCloudflare } from "./cloudflare.ts";
@@ -19,7 +20,7 @@ const folder = process.env.INFINITARY_WEB_CONFIG ?? join(homedir(), ".config", "
 mkdirSync(folder, { recursive: true, mode: 0o700 });
 const configFile = join(folder, "config.json");
 
-const config: { login?: string; port?: number; command?: string; tailscale?: string; lan?: boolean; lanCertificate?: string; lanCertificateKey?: string; cloudflare?: unknown } = existsSync(
+const config: { login?: string; port?: number; command?: string; tailscale?: string; lan?: boolean; lanCertificate?: string; lanCertificateKey?: string; cloudflare?: unknown; adminApproval?: string } = existsSync(
   configFile,
 )
   ? JSON.parse(readFileSync(configFile, "utf8"))
@@ -27,6 +28,8 @@ const config: { login?: string; port?: number; command?: string; tailscale?: str
 const port = config.port ?? 8443;
 const lan = config.lan ?? false;
 const cloudflare = config.cloudflare === undefined ? undefined : cloudflareSettings(config.cloudflare);
+/** The Mac's admin approval service, which listens on loopback only. */
+const adminAddress = config.adminApproval ?? "http://127.0.0.1:8481";
 const command = config.command ?? "/Applications/Infinitary.app/Contents/Resources/axi-bin/infinitary-axi";
 const network = tailscale(config.tailscale ?? "/usr/local/bin/tailscale");
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
@@ -81,6 +84,7 @@ const { app } = createApp({
   axi: infinitary,
   lanKey,
   log,
+  admin: adminService(adminAddress),
   gate: behindAccess(async (c, signedIn) => {
     const socket = (c.env as { incoming: import("node:http").IncomingMessage }).incoming.socket;
     const connection = { peer: socket.remoteAddress ?? "", local: socket.localAddress ?? "" };

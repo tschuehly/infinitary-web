@@ -5,8 +5,9 @@ import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import type { Decision } from "./access.ts";
+import { type Admin, signedInAt } from "./admin.ts";
 import { type Axi, AxiFailure, type Card, isId, versionOf } from "./axi.ts";
-import { activityFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment } from "./pages.ts";
+import { activityFragment, adminFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment } from "./pages.ts";
 import { type Attached, attached } from "./attachments.ts";
 import { liveFeed } from "./live.ts";
 import { withMemory } from "./memory.ts";
@@ -25,6 +26,9 @@ const BODY_BYTES =
   base64Chars(limits.fileBytes) +
   128 * 1024;
 const VERSION = /^[A-Za-z0-9_-]*\/[A-Za-z0-9_-]*$/;
+/** The service refuses an Access token older than this many seconds (tschuehly-config README "Vacation"). */
+const ADMIN_TOKEN_SECONDS = 120;
+const REQUEST_ID = /^[0-9a-f]{32}$/;
 const TASK_KEY = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 
 const POLICY = [
@@ -87,6 +91,8 @@ export type Options = {
   /** Answers who is asking; `signedIn` says whether the request holds the key's session. */
   gate: (c: Context, signedIn: boolean) => Promise<Decision>;
   lanKey: string;
+  /** The Mac's admin approval service; without it the Admin tab says it is not reachable. */
+  admin?: Admin;
   log?: (line: string) => void;
 };
 
@@ -97,7 +103,7 @@ export function sameKey(typed: string, key: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options) {
+export function createApp({ axi: direct, gate, lanKey, admin, log = () => {} }: Options) {
   const token = randomBytes(24).toString("base64url");
   // Derived from the key, so a restart keeps devices signed in and a new key signs them out.
   const session = createHmac("sha256", lanKey).update("infinitary-web session").digest("base64url");
@@ -105,6 +111,8 @@ export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options
   const live = liveFeed(direct);
   const axi = withMemory(direct, live);
   const app = new Hono();
+  /** Which way in each request came, from the gate's decision. */
+  const via = new WeakMap<Request, string>();
 
   const words = (failure: unknown): { message: string; code: string } => {
     if (!(failure instanceof AxiFailure)) return { message: "infinitary-web failed", code: "FAILED" };
@@ -141,6 +149,7 @@ export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options
     const cookie = getCookie(c, SESSION) ?? "";
     const signedIn = cookie.length === session.length && timingSafeEqual(Buffer.from(cookie), Buffer.from(session));
     const decision = await gate(c, signedIn);
+    if (decision.allow) via.set(c.req.raw, decision.via);
     const path = c.req.path;
     const open = path === "/signin" || path === "/app.css" || path === "/app.js" || path === "/manifest.webmanifest" || /^\/icons\/(180|192|512)\.png$/.test(path) || path === "/htmx.js" || path === "/hx-sse.js";
     if (!decision.allow && !(decision.signIn && open)) {
@@ -283,6 +292,52 @@ export function createApp({ axi: direct, gate, lanKey, log = () => {} }: Options
   app.get("/fragments/tasks/:key", async (c) => {
     const key = c.req.param("key");
     return TASK_KEY.test(key) ? c.html(recordFragment(await axi.task(key))) : c.notFound();
+  });
+  async function adminRequests() {
+    try {
+      return admin ? await admin.list() : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  app.get("/fragments/admin", async (c) =>
+    c.html(
+      adminFragment(await adminRequests(), {
+        via: via.get(c.req.raw),
+        signedInAt: signedInAt(c.req.header("cf-access-jwt-assertion")),
+        now: Date.now() / 1000,
+        maxAge: ADMIN_TOKEN_SECONDS,
+      }),
+    ),
+  );
+  app.get("/admin/count", async (c) => c.json({ count: (await adminRequests())?.length ?? null }));
+  app.get("/admin", async (c) => {
+    if (c.req.header("accept")?.includes("text/html")) return home(c);
+    return c.json((await adminRequests()) ?? []);
+  });
+  // Only the Cloudflare address may decide: the service checks the browser's own Access token, which the
+  // tailnet and the home network do not have. The token is passed on once and never kept or logged.
+  app.post("/admin/requests/:id/:what", async (c) => {
+    const { id, what } = c.req.param();
+    const { digest } = await c.req.json<{ digest?: unknown }>().catch(() => ({ digest: undefined }));
+    if (!REQUEST_ID.test(id) || (what !== "approve" && what !== "refuse") || typeof digest !== "string" || !digest)
+      return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
+    const accessToken = c.req.header("cf-access-jwt-assertion");
+    if (via.get(c.req.raw) !== "cloudflare" || !accessToken || !admin)
+      return c.json({ error: "Approving is offered only on the Cloudflare address.", code: "READ_ONLY" }, 403);
+    const refused: { value?: Response } = {};
+    const sent = await once(c, ["admin", id, what, digest], async () => {
+      const done = await admin.decide(id, what, digest, accessToken);
+      if (!done.ok) {
+        refused.value = c.json({ error: done.error, code: "ADMIN_REFUSED" }, done.status === 502 ? 502 : 409);
+        throw new Error("refused");
+      }
+      return {};
+    }).catch((failure: Error) => {
+      if (!refused.value) throw failure;
+      return refused.value;
+    });
+    return sent;
   });
   app.get("/activity", async (c) => {
     if (c.req.header("accept")?.includes("text/html")) return home(c);
