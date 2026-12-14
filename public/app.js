@@ -348,6 +348,7 @@ function busyWith(id) {
 
 function adopt(card) {
   cards.set(card.dataset.axrId, card);
+  localTimes(card.querySelector(".thread-list"));
   const body = card.querySelector(".body");
   body.addEventListener("submit", (event) => event.preventDefault());
   showWritten(body);
@@ -393,6 +394,32 @@ function readAhead(id) {
   );
 }
 
+/*
+ * A card's thread, as on the Mac: beside the card on a window with room for both (720px and up), behind
+ * its latest line on a phone, where that line opens it as a full-screen sheet. `data-thread` is none,
+ * rest (the server's default), open or closed; only the person's own press and a new line change it.
+ */
+const besideRoom = () => media("(min-width: 720px)");
+const threadShown = (card) => card.dataset.thread === "open" || (card.dataset.thread === "rest" && besideRoom());
+const sheetOpen = (card) => card?.dataset.thread === "open" && !besideRoom();
+function localTimes(node) {
+  for (const time of node.querySelectorAll("time[datetime]")) time.textContent = clock(Date.parse(time.getAttribute("datetime")));
+}
+function threadToFoot(card) {
+  const list = card.querySelector(".thread-list");
+  if (list) list.scrollTop = list.scrollHeight;
+}
+function setThread(card, state) {
+  if (card.dataset.thread === "none" && state !== "open") return;
+  const field = card.querySelector("[data-axr-reply] textarea");
+  card.dataset.thread = state;
+  if (threadShown(card)) threadToFoot(card);
+  // A reply being typed keeps the caret; otherwise the control that undoes the move takes the focus.
+  if (field && document.activeElement === field) return;
+  const next = state === "closed" ? card.querySelector(".thread-cue") : card.querySelector(besideRoom() ? ".thread-collapse" : ".thread-done");
+  next?.focus({ preventScroll: true });
+}
+
 const threadReads = new WeakMap();
 function readThread(card) {
   const active = threadReads.get(card);
@@ -405,8 +432,23 @@ function readThread(card) {
     while (state.dirty) {
       state.dirty = false;
       const html = await (await get(`/cards/${encodeURIComponent(card.dataset.axrId)}/thread`)).text();
-      const thread = card.querySelector(".thread");
-      if (thread.innerHTML !== html) thread.innerHTML = html;
+      if (card.axrThread === html) continue;
+      card.axrThread = html;
+      const fresh = document.createElement("template");
+      fresh.innerHTML = html;
+      const list = card.querySelector(".thread-list");
+      const had = list.children.length;
+      // The list follows new lines only while the reader rests at its foot, as the Mac's does.
+      const follow = list.scrollHeight - list.scrollTop - list.clientHeight <= 24;
+      card.querySelector(".thread-cue").replaceWith(fresh.content.querySelector(".thread-cue"));
+      list.replaceChildren(...fresh.content.querySelector(".thread-list").childNodes);
+      localTimes(list);
+      // Any new line, the person's own reply included, opens the thread so nothing written goes unseen.
+      if (list.children.length > had) {
+        const mine = list.lastElementChild?.dataset.who === "captain";
+        if (!threadShown(card)) setThread(card, "open");
+        else if (follow || mine) threadToFoot(card);
+      }
     }
   })().finally(() => threadReads.delete(card));
   threadReads.set(card, state);
@@ -426,6 +468,7 @@ async function show(id) {
   if (turn !== showing) return;
   if (!cards.has(id)) adopt(card);
   holder.replaceChildren(card);
+  threadToFoot(card);
   for (const capsule of card.querySelectorAll(".capsule")) grow(capsule);
   setOff(card);
   readAhead(cardAfter(id));
@@ -444,7 +487,7 @@ function wireCardSwipes(holder) {
     start = undefined;
     const target = event.target;
     const card = current();
-    if (!card || inList() || event.touches.length !== 1 || target.closest("input, textarea, select, button, label, a, summary, [contenteditable]")) return;
+    if (!card || inList() || sheetOpen(card) || event.touches.length !== 1 || target.closest("input, textarea, select, button, label, a, summary, [contenteditable], .thread")) return;
     // A wide table or figure owns its horizontal scroll, even at its edges.
     for (let node = target; node && node !== holder; node = node.parentElement) {
       if (node.scrollWidth > node.clientWidth && /^(auto|scroll)$/.test(getComputedStyle(node).overflowX)) return;
@@ -728,7 +771,11 @@ async function press(card, button) {
   const done = button.hasAttribute("data-axr-done");
   const { pairs, missing } = answers(body);
   if (off || card.dataset.pressing) return;
-  if (button.hasAttribute("data-axr-default") && missing.length) return say(`${MISSING} ${missing.join(", ")}`);
+  if (button.hasAttribute("data-axr-default") && missing.length) {
+    // A phone's thread sheet covers the questions: put it away so they show.
+    if (sheetOpen(card)) setThread(card, "closed");
+    return say(`${MISSING} ${missing.join(", ")}`);
+  }
   if (reply && attachedTo(reply).length) return say("Send your files first: a press carries words only.");
   if (button.classList.contains("danger") && !confirm(`${button.textContent}?`)) return;
   const words = textOf(reply);
@@ -1296,6 +1343,17 @@ if (root) {
     attach(capsule, files).catch(() => say("That file could not be read."));
   });
 
+  // The Mac's key for the card's thread, Command or Control with backslash; Escape also closes a phone's sheet.
+  document.addEventListener("keydown", (event) => {
+    const card = view === "home" && !inList() ? current() : undefined;
+    if (!card || card.dataset.thread === "none") return;
+    const toggle = (event.metaKey || event.ctrlKey) && event.key === "\\";
+    if (toggle || (event.key === "Escape" && sheetOpen(card))) {
+      event.preventDefault();
+      event.stopPropagation();
+      setThread(card, threadShown(card) ? "closed" : "open");
+    }
+  }, true);
   root.addEventListener("keydown", (event) => {
     if (view === "home" && !event.target.closest("textarea, input, select")) {
       if (event.key === "Escape" && fromList && !inList()) return switchView();
@@ -1365,6 +1423,8 @@ if (root) {
     else if (data.rowAside) putAside(data.rowAside, true);
     else if (data.rowDone) doneFromList(data.rowDone);
     else if (!card) return;
+    else if (data.threadCue !== undefined) setThread(card, "open");
+    else if (data.threadCollapse !== undefined) setThread(card, "closed");
     else if (card.querySelector(".body").contains(button)) {
       event.preventDefault();
       const named = data.infAction;

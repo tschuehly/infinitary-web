@@ -72,7 +72,7 @@ a { color: var(--accent); }
 .key { flex: none; font: 12.5px var(--font-mono); color: var(--fg-2); }
 .head .meta { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .minus { flex: none; width: 36px; height: 36px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-1); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.card > h1 { font-size: 20px; margin: 10px 0; }
+.face > h1 { font-size: 20px; margin: 10px 0; }
 .note { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--radius-m); background: var(--accent-dim); color: var(--fg-1); font-size: 14px; }
 .steps h2 { font-size: 16px; }
 
@@ -108,11 +108,70 @@ a { color: var(--accent); }
 }
 .body label:has(> input[data-inf-current])::after { content: "As built"; color: var(--fg-3); background: var(--bg-3); }
 
-/* thread */
-.thread:not(:empty) { border-top: 1px solid var(--line-1); margin: 0 0 4px; padding-top: 8px; }
-.reply { margin: 0 0 8px; }
-.reply .who { font: 11px var(--font-mono); color: var(--fg-3); }
-.reply p { margin: 0; white-space: pre-wrap; color: var(--fg-1); font-size: 15px; }
+/*
+ * The card's thread, after the Mac's (CardThread): a column beside the card in the same container, one
+ * hairline between them, that holds the messages with the reply field and the choices at its foot. A
+ * collapsed thread is its latest line at the card's foot. On a phone the latest line opens the thread as
+ * a full-screen sheet over the card. data-thread is none (no messages), rest (beside on a wide window,
+ * behind the latest line on a phone), open or closed.
+ */
+.thread { display: none; }
+.thread-cue { display: flex; align-items: center; gap: 8px; width: calc(100% + 8px); min-width: 0; min-height: 36px; margin: 0 -4px 6px; padding: 4px 6px 4px 4px; border: 0; border-top: 1px solid var(--line-1); border-radius: 0; background: transparent; color: var(--fg-3); font: inherit; text-align: left; cursor: pointer; }
+.thread-cue:hover { background: var(--bg-3); }
+.thread-cue .who { flex: none; min-width: 34px; font: 12.57px var(--font-mono); }
+.thread-cue .said { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.29px; color: var(--fg-2); }
+.thread-cue .count { flex: none; font: 12.57px var(--font-mono); white-space: nowrap; }
+.thread-cue .icon { width: 16px; height: 16px; stroke-width: 1.5; }
+.who[data-who="captain"], .msg[data-who="captain"] .who { color: var(--captain); }
+.who:is([data-who="crewmate"], [data-who="firstmate"]), .msg:is([data-who="crewmate"], [data-who="firstmate"]) .who { color: var(--accent); }
+.thread-head { display: flex; align-items: center; min-height: 28px; padding: 14px 8px 8px 16px; }
+.thread-head .label { font: 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3); }
+.thread-collapse { width: 28px; height: 28px; margin-left: auto; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-2); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.thread-collapse:hover { background: var(--bg-3); color: var(--fg-1); }
+.thread-collapse .icon { width: 16px; height: 16px; stroke-width: 1.5; }
+/* Not a .choice: it stays usable while changes are off. */
+.thread-done { display: none; margin-left: auto; min-height: 37px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: var(--radius-m); background: transparent; color: var(--fg-1); font: 15px var(--font-ui); cursor: pointer; }
+/* Who in a column as wide as the longest who, so every line's words start at one edge. */
+.thread-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 10px; display: grid; grid-template-columns: minmax(34px, max-content) minmax(0, 1fr); align-content: start; gap: 10px 8px; outline: none; }
+.msg { display: contents; }
+.msg .who { font: 12.57px/1.55 var(--font-mono); color: var(--fg-3); }
+.msg p { margin: 0; font-size: 14.29px; line-height: 1.55; color: var(--fg-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg[data-who="host"] p { font-size: 12.57px; color: var(--fg-3); }
+.msg time { margin-left: 6px; font: 12.57px var(--font-mono); color: var(--fg-3); white-space: nowrap; }
+
+/* A phone: the open thread is the whole screen, the card's own reply field and choices at its foot. */
+@media (max-width: 719px) {
+  .card[data-thread="open"] { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; margin: 0; padding: env(safe-area-inset-top) 0 calc(10px + env(safe-area-inset-bottom)); border: 0; border-radius: 0; box-shadow: none; }
+  #axr-stage .card[data-thread="open"]::before, #axr-stage .card[data-thread="open"]::after, .card[data-thread="open"] > .face { display: none; }
+  .card[data-thread="open"] > .thread { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .card[data-thread="open"] .thread-head { padding: 10px 12px 8px 16px; }
+  .card[data-thread="open"] .thread-head .label { font-size: 12.57px; }
+  .card[data-thread="open"] .thread-collapse { display: none; }
+  .card[data-thread="open"] .thread-done { display: block; }
+  .card[data-thread="open"] > :is(.capsule, .actions) { flex: none; margin-inline: 12px; }
+  /* The questions it steps through are on the card, behind the sheet. */
+  .card[data-thread="open"] .stepper { display: none !important; }
+  /* Its words show over the sheet, so a refusal of a press there is seen. */
+  body:has(.card[data-thread="open"]) #axr-status { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6; margin: 0; }
+}
+/* A wider window: the thread is a column beside the card, as wide as the Mac makes it (40% of the room, 288 to 360px). */
+#axr { --thread-w: clamp(288px, 40vw, 360px); --thread-room: 0px; }
+@media (min-width: 720px) {
+  #axr:has(#axr-stage .card:is([data-thread="rest"], [data-thread="open"])) { --thread-room: var(--thread-w); }
+  .card:is([data-thread="rest"], [data-thread="open"]) {
+    display: grid; grid-template-columns: minmax(0, 1fr) var(--thread-w); grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas: "face thread" "face reply" "face actions"; min-height: 440px; padding: 0;
+  }
+  .card:is([data-thread="rest"], [data-thread="open"]) > .face { grid-area: face; min-width: 0; min-height: 0; padding: 14px 14px 12px; border-right: 1px solid var(--line-2); }
+  .card:is([data-thread="rest"], [data-thread="open"]) .thread-cue { display: none; }
+  /* The card's face sets the pair's height; the messages scroll inside it. */
+  .card:is([data-thread="rest"], [data-thread="open"]) > .thread { grid-area: thread; display: flex; flex-direction: column; min-height: 0; contain: size; }
+  .card:is([data-thread="rest"], [data-thread="open"]) > .capsule { grid-area: reply; margin: 0 12px; }
+  .card:is([data-thread="rest"], [data-thread="open"]) > .actions { grid-area: actions; margin: 0; padding: 10px 12px 12px; }
+}
+@media (min-width: 720px) and (max-width: 1023px) {
+  #axr:has(#axr-stage .card:is([data-thread="rest"], [data-thread="open"])) { max-width: none; }
+}
 
 /* the capsule: a card's reply row and the first mate's message box */
 .capsule { border: 1px solid var(--line-1); border-radius: 22px; background: var(--bg-1); padding: 5px; }
@@ -263,14 +322,15 @@ button.tile { cursor: pointer; }
 #axr:has(#axr-stage .card[data-width="regular"]) { --card-w: 560px; }
 #axr:has(#axr-stage .card[data-width="full"]) { --card-w: 1040px; }
 @media (min-width: 1024px) {
-  #axr { max-width: calc(var(--card-w) + var(--list-w) + var(--gap) + 32px); }
+  #axr { max-width: calc(var(--card-w) + var(--thread-room) + var(--list-w) + var(--gap) + 32px); }
   #axr-stage { padding-inline: 16px; }
   #axr-stage .card { border-inline: 1px solid var(--line-1); border-radius: var(--radius-l); box-shadow: var(--shadow-card); }
   #axr > main[data-view="home"] { padding-top: 4px; }
 }
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   .body { --text-xs: 11px; --text-sm: 12.5px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; }
-  .reply p { font-size: 14px; }
+  .msg p, .thread-cue .said { font-size: 12.5px; }
+  .msg .who, .msg time, .msg[data-who="host"] p, .thread-cue :is(.who, .count) { font-size: 11px; }
 }
 /*
  * From 1,280px the page takes the Mac window's frame: one 52px bar, a rail a fifth of the
@@ -280,6 +340,8 @@ button.tile { cursor: pointer; }
  * notices; the rest hold the rails, the card and the message box.
  */
 @media (min-width: 1280px) {
+  #axr { --thread-w: clamp(288px, calc((100vw - var(--rail)) * .4), 360px); }
+  body.docked #axr { --thread-w: clamp(288px, calc((100vw - var(--rail) - var(--dock)) * .4), 360px); }
   #axr { --rail: var(--rail-w, max(300px, 20vw)); --dock: var(--dock-w, max(300px, 20vw)); max-width: none; margin: 0; height: 100dvh; min-height: 0; overflow: hidden; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: 52px auto auto minmax(0, var(--list-a, 55fr)) minmax(0, var(--list-b, 45fr)) auto; }
   body.docked #axr { grid-template-columns: var(--rail) minmax(0, 1fr) var(--dock); }
   #axr > .bar { grid-column: 1 / -1; grid-row: 1; flex-direction: row; align-items: center; height: 52px; padding: 0 12px; border-bottom: 1px solid var(--line-1); }
@@ -292,9 +354,12 @@ button.tile { cursor: pointer; }
   #axr > main { grid-column: 2; grid-row: 4 / 6; min-width: 0; min-height: 0; padding: 12px; overflow-y: auto; }
   #axr > main[data-view="home"] { display: contents; }
   #axr-stage { grid-column: 2; grid-row: 4 / 6; min-height: 0; margin: 0; padding: 12px; overflow: hidden; display: flex; flex-direction: column; align-items: center; }
-  #axr-stage .card { width: min(1040px, 100%); max-height: 100%; display: flex; flex-direction: column; }
-  #axr-stage .card .body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-  #axr-stage .card > :not(.body) { flex: none; }
+  #axr-stage .card { width: min(calc(1040px + var(--thread-room)), 100%); max-height: 100%; display: flex; flex-direction: column; }
+  #axr-stage .card:is([data-thread="rest"], [data-thread="open"]) { display: grid; min-height: min(440px, 100%); }
+  #axr-stage .card > :not(.face) { flex: none; }
+  #axr-stage .face { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #axr-stage .face .body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  #axr-stage .face > :not(.body) { flex: none; }
   #axr-empty { grid-column: 2; grid-row: 4 / 6; }
   #axr.side #axr-stage.more-before .card::before, #axr.side #axr-stage.more-after .card::after { display: none; }
   #axr.side .pager .count { display: none; }

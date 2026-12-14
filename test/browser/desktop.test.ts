@@ -27,6 +27,8 @@ test("a desktop window takes the Mac window frame: bar, rails, a card that fits"
       { ...second, id: "card-3-regular", width: "regular" },
       { ...second, id: "card-4-full", width: "full" },
     ],
+    // Cards with no thread, so the widths are the card's own; thread.test.ts owns the thread beside a card.
+    threads: {},
   });
   await using server = createServer(getRequestListener(app.fetch));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

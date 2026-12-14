@@ -41,6 +41,10 @@ const ICONS = {
   minus: '<path d="M5 12h14"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
+  // panel-right-open: the chevron points into the card, where the thread goes.
+  hide: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m11 15-3-3 3-3"/>',
+  // panel-right-close: the chevron points toward where the thread opens.
+  show: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/>',
 };
 
 export function icon(name: keyof typeof ICONS): string {
@@ -61,13 +65,48 @@ ${attachAfterField ? `${field}\n${attach}` : `${attach}\n${field}`}
 </div>`;
 }
 
-export function threadFragment(replies: Reply[]): string {
-  return replies
+/** Who wrote a thread's line, in the Mac thread's short words. */
+const WHO: Record<string, string> = { captain: "you", crewmate: "crew", firstmate: "mate", host: "app" };
+const whoOf = (who: string) => WHO[who] ?? who;
+/** The Mac's clock; the page redraws it in the device's own time zone. */
+const clockOf = (at: string) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const countOf = (count: number) => `${count} message${count === 1 ? "" : "s"}`;
+
+/**
+ * The thread's latest line at the card's foot, which opens the thread again, and its messages, as the Mac
+ * draws them (who, words, time). The page swaps both in when the thread changes.
+ */
+function threadParts(replies: Reply[]): { cue: string; list: string } {
+  const last = replies.at(-1);
+  const cue = last
+    ? `<button type="button" class="thread-cue" data-thread-cue aria-label="Show thread, ${countOf(replies.length)}"><span class="who" data-who="${escape(last.who)}">${escape(whoOf(last.who))}</span><span class="said">${escape(last.text)}</span><span class="count">${countOf(replies.length)}</span>${icon("show")}</button>`
+    : '<button type="button" class="thread-cue" data-thread-cue hidden></button>';
+  const rows = replies
     .map(
-      (reply) => `<div class="reply"><span class="who">${escape(reply.who === "captain" ? "you" : reply.who)}</span>
-<p>${escape(reply.text)}</p></div>`,
+      (reply) =>
+        `<div class="msg" data-who="${escape(reply.who)}"><span class="who">${escape(whoOf(reply.who))}</span><p>${escape(reply.text)}<time datetime="${escape(reply.at)}">${escape(clockOf(reply.at))}</time></p></div>`,
     )
     .join("");
+  return { cue, list: `<div class="thread-list" tabindex="-1">${rows}</div>` };
+}
+export function threadFragment(replies: Reply[]): string {
+  const { cue, list } = threadParts(replies);
+  return cue + list;
+}
+
+/**
+ * The Mac's thread column (CardThread): a THREAD head with Collapse thread, and the messages. The reply
+ * field and the choices are the card's own; while the thread shows they sit at its foot.
+ */
+function threadColumn(replies: Reply[]): { cue: string; column: string } {
+  const { cue, list } = threadParts(replies);
+  return {
+    cue,
+    column: `<aside class="thread" aria-label="Thread">
+<header class="thread-head"><span class="label">Thread</span><button type="button" class="thread-collapse" data-thread-collapse aria-label="Collapse thread" aria-keyshortcuts="Meta+Backslash Control+Backslash" title="Collapse thread">${icon("hide")}</button><button type="button" class="thread-done" data-thread-collapse>Done</button></header>
+${list}
+</aside>`,
+  };
 }
 
 function steps(card: Card): string {
@@ -102,7 +141,7 @@ export function kindOf(card: Card): "ended" | "note" | "attention" | "decision" 
   return card.ended ? "ended" : !card.actions.length ? "note" : card.author === "host" ? "attention" : "decision";
 }
 
-/** The iPhone's raised card: head, title, body, thread, reply capsule and footer. */
+/** The card: its face (head, title, body, the thread's latest line), the thread column, the reply capsule and footer. */
 export function cardFragment(card: Card, taskKey: string | undefined, replies: Reply[]): string {
   const kind = kindOf(card)[0]!.toUpperCase() + kindOf(card).slice(1);
   const meta = card.meta === "firstmate" ? "first mate" : (card.meta ?? "");
@@ -115,7 +154,10 @@ export function cardFragment(card: Card, taskKey: string | undefined, replies: R
       : "",
   ].filter(Boolean);
   const width = card.width === "regular" || card.width === "full" ? card.width : "wide";
-  return `<article class="card" data-width="${width}" data-axr-id="${escape(card.id)}" data-axr-version="${escape(versionOf(card))}">
+  const { cue, column } = threadColumn(replies);
+  // rest: beside the card on a wide window, behind its latest line on a phone; the page sets open or closed.
+  return `<article class="card" data-width="${width}" data-thread="${replies.length ? "rest" : "none"}" data-axr-id="${escape(card.id)}" data-axr-version="${escape(versionOf(card))}">
+<div class="face">
 <header class="head">
 <span class="chip" data-kind="${kind.toLowerCase()}">${kind}</span>
 ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
@@ -126,7 +168,9 @@ ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
 ${notes.map((note) => `<p class="note">${note}</p>`).join("")}
 <form class="body" autocomplete="off" hx-ignore>${cleanBody(card.body)}</form>
 ${steps(card)}
-<section class="thread">${threadFragment(replies)}</section>
+${cue}
+</div>
+${column}
 ${card.replies === false ? "" : capsule("data-axr-reply", "Reply to this card", "anything to add?")}
 ${footer(card)}
 </article>`;
