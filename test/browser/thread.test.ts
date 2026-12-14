@@ -66,6 +66,9 @@ test("a card's thread opens beside it on a wide window and as a full-screen shee
     assert.equal(await cue.getAttribute("aria-label"), "Show thread, 4 messages");
     assert.match(await cue.innerText(), /crew\s+Yes: the page remembers it on each device\.\s+4 messages/, "the latest line says who wrote last, what and how many");
     assert.equal((await box(page, "#axr-stage .card"))!.width, 1040, "the card takes back its own width");
+    const head = (await box(page, "#axr-stage .head"))!;
+    const opener = (await box(page, "#axr-stage .thread-open"))!;
+    assert.ok(opener.top >= head.top - 6 && opener.bottom <= head.bottom + 6, "the thread's icon sits in the card's head row");
     assert.ok((await box(page, "#axr-stage [data-axr-reply]"))!.top > (await box(page, ".thread-cue"))!.bottom, "the reply field returns under the latest line");
 
     answer("I will start with the tailnet.");

@@ -372,6 +372,8 @@ button.tile { cursor: pointer; }
   #axr-stage .face { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #axr-stage .face .body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   #axr-stage .face > :not(.body) { flex: none; }
+  /* The card's head never scrolls away here, and the stage would offset a sticky pin from its own top. */
+  .thread-pin { position: relative; top: auto; }
   #axr-empty { grid-column: 2; grid-row: 4 / 6; }
   #axr.side #axr-stage.more-before .card::before, #axr.side #axr-stage.more-after .card::after { display: none; }
   #axr.side .pager .count { display: none; }
