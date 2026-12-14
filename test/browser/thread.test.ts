@@ -58,15 +58,15 @@ test("a card's thread opens beside it on a wide window and as a full-screen shee
     const field = (await box(page, "#axr-stage [data-axr-reply]"))!;
     const approve = (await box(page, "#axr-stage [data-axr-default]"))!;
     assert.ok(field.left >= column.left && approve.left >= column.left && field.top > column.top, "the reply field and the choices sit at the thread's foot");
-    assert.equal(await page.locator("[data-thread-cue]").isVisible(), false, "no latest line while the thread shows");
+    assert.equal(await page.locator(".thread-cue").isVisible(), false, "no latest line while the thread shows");
 
     await page.getByRole("button", { name: "Collapse thread" }).click();
     assert.equal(await box(page, "#axr-stage .thread"), null, "Collapse thread puts the column away");
-    const cue = page.locator("[data-thread-cue]");
+    const cue = page.locator(".thread-cue");
     assert.equal(await cue.getAttribute("aria-label"), "Show thread, 4 messages");
     assert.match(await cue.innerText(), /crew\s+Yes: the page remembers it on each device\.\s+4 messages/, "the latest line says who wrote last, what and how many");
     assert.equal((await box(page, "#axr-stage .card"))!.width, 1040, "the card takes back its own width");
-    assert.ok((await box(page, "#axr-stage [data-axr-reply]"))!.top > (await box(page, "[data-thread-cue]"))!.bottom, "the reply field returns under the latest line");
+    assert.ok((await box(page, "#axr-stage [data-axr-reply]"))!.top > (await box(page, ".thread-cue"))!.bottom, "the reply field returns under the latest line");
 
     answer("I will start with the tailnet.");
     await page.evaluate(() => dispatchEvent(new Event("online")));
@@ -87,7 +87,7 @@ test("a card's thread opens beside it on a wide window and as a full-screen shee
     await page.getByRole("button", { name: "Next card" }).click();
     await page.waitForFunction(() => document.querySelector("#axr-stage .card")?.getAttribute("data-axr-id") === "card-2-note");
     assert.equal(await box(page, "#axr-stage .thread"), null, "a card with no thread has no column");
-    assert.equal(await page.locator("[data-thread-cue]").isVisible(), false, "and no latest line");
+    assert.equal(await page.locator(".thread-cue").isVisible(), false, "and no latest line");
   } finally { await browser.close(); }
 
   const phoneBrowser = await chromium.launch();
@@ -96,7 +96,11 @@ test("a card's thread opens beside it on a wide window and as a full-screen shee
     await phone.goto(url);
     await phone.locator("#axr-stage .card").waitFor();
     assert.equal(await box(phone, "#axr-stage .thread"), null, "on a phone the card shows first, its thread behind the latest line");
-    await phone.locator("[data-thread-cue]").tap();
+    // Captain on the phone pictures: "an icon is missing to open the thread on mobile".
+    const opener = (await box(phone, "#axr-stage .thread-open"))!;
+    assert.ok(opener && opener.top >= 0 && opener.bottom <= 851, "the thread's icon shows in the card's head without scrolling");
+    assert.equal(await phone.locator("#axr-stage .thread-open").innerText(), "5", "it carries the message count");
+    await phone.locator("#axr-stage .thread-open").tap();
     const sheet = (await box(phone, "#axr-stage .card"))!;
     assert.deepEqual([sheet.left, sheet.top, sheet.width, sheet.height], [0, 0, 393, 851], "the thread opens as a sheet over the whole screen");
     assert.equal(await phone.locator("#axr-stage .face").isVisible(), false);
@@ -110,11 +114,15 @@ test("a card's thread opens beside it on a wide window and as a full-screen shee
     await phone.locator("#axr-stage .thread-done").tap();
     assert.equal(await box(phone, "#axr-stage .thread"), null, "Done puts the sheet away");
     assert.ok(await phone.locator("#axr-stage .face").isVisible());
+    await phone.locator("#axr-stage .thread-cue").tap();
+    assert.ok(await phone.locator("#axr-stage .thread").isVisible(), "the latest line at the card's foot opens it too");
+    await phone.locator("#axr-stage .thread-done").tap();
 
     answer("The phone list is kept too.");
     await phone.evaluate(() => dispatchEvent(new Event("online")));
     await phone.locator("#axr-stage .thread").waitFor();
     assert.equal((await box(phone, "#axr-stage .card"))!.height, 851, "an answer that arrives opens the sheet with it");
     assert.equal(await phone.locator(".thread-list .msg").count(), 6);
+    assert.equal(await phone.locator("#axr-stage .thread-open").innerText(), "6", "the head's count follows the thread");
   } finally { await phoneBrowser.close(); }
 });

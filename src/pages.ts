@@ -41,6 +41,7 @@ const ICONS = {
   minus: '<path d="M5 12h14"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   // panel-right-open: the chevron points into the card, where the thread goes.
   hide: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m11 15-3-3 3-3"/>',
   // panel-right-close: the chevron points toward where the thread opens.
@@ -162,6 +163,7 @@ export function cardFragment(card: Card, taskKey: string | undefined, replies: R
 <span class="chip" data-kind="${kind.toLowerCase()}">${kind}</span>
 ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
 <span class="meta">${escape(meta)}</span>
+<button type="button" class="thread-open" data-thread-cue aria-label="Show thread, ${countOf(replies.length)}"${replies.length ? "" : " hidden"}>${icon("chat")}<span class="n">${replies.length}</span></button>
 <button type="button" class="minus" data-axr-aside aria-label="Put aside">${icon("minus")}</button>
 </header>
 <h1>${escape(card.title)}</h1>

@@ -440,9 +440,14 @@ function readThread(card) {
       const had = list.children.length;
       // The list follows new lines only while the reader rests at its foot, as the Mac's does.
       const follow = list.scrollHeight - list.scrollTop - list.clientHeight <= 24;
-      card.querySelector(".thread-cue").replaceWith(fresh.content.querySelector(".thread-cue"));
+      const cue = fresh.content.querySelector(".thread-cue");
+      card.querySelector(".thread-cue").replaceWith(cue);
+      const opener = card.querySelector(".thread-open");
+      opener.hidden = cue.hidden;
+      if (!cue.hidden) opener.setAttribute("aria-label", cue.getAttribute("aria-label"));
       list.replaceChildren(...fresh.content.querySelector(".thread-list").childNodes);
       localTimes(list);
+      opener.querySelector(".n").textContent = list.children.length;
       // Any new line, the person's own reply included, opens the thread so nothing written goes unseen.
       if (list.children.length > had) {
         const mine = list.lastElementChild?.dataset.who === "captain";
