@@ -137,7 +137,8 @@ a { color: var(--accent); }
 .msg .who { font: 12.57px/1.55 var(--font-mono); color: var(--fg-3); }
 .msg p { margin: 0; font-size: 14.29px; line-height: 1.55; color: var(--fg-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg[data-who="host"] p { font-size: 12.57px; color: var(--fg-3); }
-.msg time { margin-left: 6px; font: 12.57px var(--font-mono); color: var(--fg-3); white-space: nowrap; }
+/* After a plain space, which a line break swallows, so a time that wraps starts flush. */
+.msg time { font: 12.57px var(--font-mono); color: var(--fg-3); white-space: nowrap; }
 
 /* A phone: the open thread is the whole screen, the card's own reply field and choices at its foot. */
 @media (max-width: 719px) {
@@ -368,7 +369,7 @@ button.tile { cursor: pointer; }
   #axr.railed > main[data-view="activity"] { grid-column: 1; grid-row: 5; margin: 12px 0 12px 12px; padding: 0 12px; border: 1px solid var(--line-1); border-radius: var(--radius-l); background: var(--bg-1); }
   #axr.railed:not(.side) > main[data-view="activity"] { grid-row: 4 / 6; }
   #axr-foot { grid-column: 2; grid-row: 6; position: static; display: flex; justify-content: center; padding: 0 12px 12px; border: 0; background: transparent; }
-  #axr-message { width: min(1040px, 100%); border: 1px solid var(--line-1); border-radius: 22px; background: var(--bg-1); padding: 0 6px 0 14px; }
+  #axr-message { width: min(calc(1040px + var(--thread-room)), 100%); border: 1px solid var(--line-1); border-radius: 22px; background: var(--bg-1); padding: 0 6px 0 14px; }
   /* A roomy multi-line field, as tall as the captain last dragged it; longer text grows it to half the window. */
   #axr-message textarea { min-height: var(--msg-h, 96px); max-height: 50dvh; margin: 10px 0; font-size: 15px; line-height: 22px; }
   #axr-message .round { width: 32px; height: 32px; }

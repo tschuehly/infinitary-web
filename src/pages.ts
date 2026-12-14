@@ -84,7 +84,7 @@ function threadParts(replies: Reply[]): { cue: string; list: string } {
   const rows = replies
     .map(
       (reply) =>
-        `<div class="msg" data-who="${escape(reply.who)}"><span class="who">${escape(whoOf(reply.who))}</span><p>${escape(reply.text)}<time datetime="${escape(reply.at)}">${escape(clockOf(reply.at))}</time></p></div>`,
+        `<div class="msg" data-who="${escape(reply.who)}"><span class="who">${escape(whoOf(reply.who))}</span><p>${escape(reply.text)} <time datetime="${escape(reply.at)}">${escape(clockOf(reply.at))}</time></p></div>`,
     )
     .join("");
   return { cue, list: `<div class="thread-list" tabindex="-1">${rows}</div>` };
