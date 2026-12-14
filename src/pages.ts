@@ -15,7 +15,7 @@ export function page(title: string, token: string, content: string): string {
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#05070d" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)">
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="/icons/180.png">
 <meta name="axr-token" content="${token}">
 <title>${escape(title)}</title>
