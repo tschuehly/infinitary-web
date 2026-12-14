@@ -159,11 +159,12 @@ export function cardFragment(card: Card, taskKey: string | undefined, replies: R
   // rest: beside the card on a wide window, behind its latest line on a phone; the page sets open or closed.
   return `<article class="card" data-width="${width}" data-thread="${replies.length ? "rest" : "none"}" data-axr-id="${escape(card.id)}" data-axr-version="${escape(versionOf(card))}">
 <div class="face">
+<div class="thread-pin"><button type="button" class="thread-open" data-thread-cue aria-label="Show thread, ${countOf(replies.length)}">${icon("chat")}<span class="n">${replies.length}</span></button></div>
 <header class="head">
 <span class="chip" data-kind="${kind.toLowerCase()}">${kind}</span>
 ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
 <span class="meta">${escape(meta)}</span>
-<button type="button" class="thread-open" data-thread-cue aria-label="Show thread, ${countOf(replies.length)}"${replies.length ? "" : " hidden"}>${icon("chat")}<span class="n">${replies.length}</span></button>
+<span class="pin-room"></span>
 <button type="button" class="minus" data-axr-aside aria-label="Put aside">${icon("minus")}</button>
 </header>
 <h1>${escape(card.title)}</h1>

@@ -100,6 +100,12 @@ test("a card's thread opens beside it on a wide window and as a full-screen shee
     const opener = (await box(phone, "#axr-stage .thread-open"))!;
     assert.ok(opener && opener.top >= 0 && opener.bottom <= 851, "the thread's icon shows in the card's head without scrolling");
     assert.equal(await phone.locator("#axr-stage .thread-open").innerText(), "5", "it carries the message count");
+    // Captain: "can you make the thread icon sticky": it stays under the top bar while the card scrolls.
+    await phone.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const bar = (await box(phone, "#axr-bar"))!;
+    const pinned = (await box(phone, "#axr-stage .thread-open"))!;
+    assert.ok(await phone.evaluate(() => scrollY > 300), "the card's head scrolled out of view");
+    assert.ok(pinned.top >= bar.bottom && pinned.top - bar.bottom <= 12 && pinned.right <= 393, `the icon stays just under the bar, ${pinned.top - bar.bottom}px below it`);
     await phone.locator("#axr-stage .thread-open").tap();
     const sheet = (await box(phone, "#axr-stage .card"))!;
     assert.deepEqual([sheet.left, sheet.top, sheet.width, sheet.height], [0, 0, 393, 851], "the thread opens as a sheet over the whole screen");

@@ -443,7 +443,6 @@ function readThread(card) {
       const cue = fresh.content.querySelector(".thread-cue");
       card.querySelector(".thread-cue").replaceWith(cue);
       const opener = card.querySelector(".thread-open");
-      opener.hidden = cue.hidden;
       if (!cue.hidden) opener.setAttribute("aria-label", cue.getAttribute("aria-label"));
       list.replaceChildren(...fresh.content.querySelector(".thread-list").childNodes);
       localTimes(list);
@@ -1273,6 +1272,9 @@ function wirePanels() {
 if (root) {
   sheet = byId("axr-sheet");
   wirePanels();
+  // The thread's pinned icon sits just under the sticky top bar, whose height changes with its notices.
+  const bar = byId("axr-bar");
+  if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--bar-h", `${bar.offsetHeight}px`)).observe(bar);
   const fullscreen = byId("axr-fullscreen");
   const standalone = window.matchMedia && (matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches) || navigator.standalone;
   fullscreen.hidden = !document.fullscreenEnabled || standalone;

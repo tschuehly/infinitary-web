@@ -124,10 +124,17 @@ a { color: var(--accent); }
 .thread-cue .icon { width: 16px; height: 16px; stroke-width: 1.5; }
 .who[data-who="captain"], .msg[data-who="captain"] .who { color: var(--captain); }
 .who:is([data-who="crewmate"], [data-who="firstmate"]), .msg:is([data-who="crewmate"], [data-who="firstmate"]) .who { color: var(--accent); }
-/* The thread's icon in the card's head, so a phone opens it without scrolling to the card's foot. */
-.thread-open { flex: none; display: flex; align-items: center; gap: 3px; height: 36px; margin: -4px 0; padding: 0 8px; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-2); font: 12.57px var(--font-mono); cursor: pointer; }
-.thread-open:hover { background: var(--bg-3); color: var(--fg-1); }
-.thread-open .icon { width: 18px; height: 18px; stroke-width: 1.75; }
+/*
+ * The thread's icon, in the card's head left of the minus, stays in view under the top bar while a long
+ * card scrolls, so a phone opens the thread from anywhere on the card. The pin takes no height; the head
+ * keeps the icon's room free.
+ */
+.thread-pin { position: sticky; top: calc(var(--bar-h, 0px) + 6px); z-index: 2; height: 0; display: flex; justify-content: flex-end; padding-right: 38px; }
+.thread-open { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 52px; height: 34px; margin-top: -3px; padding: 0 9px; border: 1px solid var(--line-1); border-radius: var(--radius-pill); background: var(--bg-2); box-shadow: var(--shadow-card); color: var(--fg-1); font: 12.57px var(--font-mono); cursor: pointer; }
+.thread-open:hover { background: var(--bg-3); }
+.thread-open .icon { width: 17px; height: 17px; stroke-width: 1.75; }
+.head .pin-room { flex: none; width: 52px; }
+.card[data-thread="none"] :is(.thread-pin, .pin-room) { display: none; }
 .thread-head { display: flex; align-items: center; min-height: 28px; padding: 14px 8px 8px 16px; }
 .thread-head .label { font: 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3); }
 .thread-collapse { width: 28px; height: 28px; margin-left: auto; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-2); display: flex; align-items: center; justify-content: center; cursor: pointer; }
@@ -168,7 +175,7 @@ a { color: var(--accent); }
     grid-template-areas: "face thread" "face reply" "face actions"; min-height: 440px; padding: 0;
   }
   .card:is([data-thread="rest"], [data-thread="open"]) > .face { grid-area: face; min-width: 0; min-height: 0; padding: 14px 14px 12px; border-right: 1px solid var(--line-2); }
-  .card:is([data-thread="rest"], [data-thread="open"]) :is(.thread-cue, .thread-open) { display: none; }
+  .card:is([data-thread="rest"], [data-thread="open"]) :is(.thread-cue, .thread-pin, .pin-room) { display: none; }
   /* The card's face sets the pair's height; the messages scroll inside it. */
   .card:is([data-thread="rest"], [data-thread="open"]) > .thread { grid-area: thread; display: flex; flex-direction: column; min-height: 0; contain: size; }
   .card:is([data-thread="rest"], [data-thread="open"]) > .capsule { grid-area: reply; margin: 0 12px; }
