@@ -24,6 +24,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - The message box sends words, photos and files to your first mate and shows the message immediately while it is sent. The attach button sits above the send button, and the field grows to 6 lines, then scrolls. The progress log is in the top bar on every tab and shows the latest line. Tap it to read the conversation, newest at the bottom.
 - Successful presses and replies show a small confirmation for three seconds. Refusals stay visible.
 - Cards and the progress log catch up automatically when the connection returns or the page comes back into view. HTTPS links in card bodies open separately in your browser or the associated app.
+- Admin lists the programs the Mac's admin approval service holds for approval (command, folder, reason, task, age), with a count on its tab that refreshes every 10 seconds. Where a request carries an `approveUrl`, the tab only links to that page and offers no Approve or Refuse. Without one, and only on the Cloudflare address, Approve and Refuse send the page's own Access token and the digest of the command shown to the service, which checks the token itself and refuses one older than 2 minutes; the tab disables them after 90 seconds and offers a fresh sign-in. The token is passed on once, never kept or logged. Over the tailnet or the local network the tab is read-only.
 - Tasks and Activity are read-only. Activity lists the newest line at the bottom, opens scrolled there and stays there as lines arrive.
 - With Infinitary closed or the Mac out of reach, changes are off.
 - It follows the device's dark or light setting.
@@ -121,6 +122,7 @@ or its certificates.
 | `lanCertificateKey` | unset | Absolute path to the matching PEM private key; configure with `lanCertificate`. |
 | `command` | the one inside `/Applications/Infinitary.app` | Path of `infinitary-axi`. |
 | `tailscale` | `/usr/local/bin/tailscale` | Path of the Tailscale command. |
+| `adminApproval` | `http://127.0.0.1:8481` | Where the Mac's admin approval service listens. |
 | `cloudflare` | unset | Also serve a Cloudflare tunnel; an object with the fields below. A missing field fails startup. |
 | `cloudflare.hostname` | required | The public host name, such as `cards.example.com`. |
 | `cloudflare.team` | required | The Zero Trust team name: `example` for `example.cloudflareaccess.com`. |
