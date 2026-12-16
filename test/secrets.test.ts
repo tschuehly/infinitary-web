@@ -39,6 +39,26 @@ test("each admitted route sends exactly the offered values once after the pinned
   assert.deepEqual(world.changes(), []);
 });
 
+// Infinitary's connection protocol (Pacing and liveness): the Mac's welcome now exceeds one piece.
+test("a split welcome, push and result confirm one save only at their declared UTF-8 byte lengths", async () => {
+  using folder = mkdtempDisposableSync(join(tmpdir(), "web-parts-"));
+  await using door = await testDoor(folder.path);
+  const world = setUp(undefined, folder.path);
+  world.write({ cards: [card] });
+  Object.assign(door.welcome, { name: "Léa’s Mac" });
+  door.messages = (frame) => {
+    const text = JSON.stringify(frame);
+    return [JSON.stringify({ t: "parts", bytes: Buffer.byteLength(text) }), text.slice(0, 16), text.slice(16, 32), text.slice(32)];
+  };
+  assert.deepEqual(await (await world.post(path, data)).json(), { kept: true });
+  assert.deepEqual(door.frames.splice(0).map((frame) => (frame as { t: string }).t), ["hello", "invoke"]);
+
+  const welcome = JSON.stringify(door.welcome);
+  door.messages = () => [JSON.stringify({ t: "parts", bytes: welcome.length }), welcome.slice(0, 16), welcome.slice(16)];
+  assert.equal((await world.post(path, data)).status, 409);
+  assert.equal(door.frames.length, 1, "a welcome longer than declared must not release the values");
+});
+
 test("the gate, size limit and fresh host card reject invalid saves before a door upgrade", async () => {
   using folder = mkdtempDisposableSync(join(tmpdir(), "web-guard-"));
   await using door = await testDoor(folder.path);

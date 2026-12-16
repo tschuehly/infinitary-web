@@ -39,6 +39,7 @@ export async function testDoor(folder: string) {
     write, pin,
     upgrades: [] as { path?: string; tls: string | null; keyMatches: boolean; origin?: string }[],
     frames: [] as unknown[],
+    messages: (frame: object) => [JSON.stringify(frame)],
     welcome: { t: "welcome", protocolVersion: "16.0.0", changes: ["secrets-ask"], access: "full", epoch: "home", seq: 0, catchUp: "reload" },
     reply: (id: number): object | null => ({ t: "result", id, ok: true, value: { kept: true } }),
     async [Symbol.asyncDispose]() {
@@ -55,14 +56,17 @@ export async function testDoor(folder: string) {
       return;
     }
     sockets.handleUpgrade(request, socket, head, (ws) => {
+      const send = (frame: object) => {
+        for (const message of peer.messages(frame)) ws.send(message);
+      };
       ws.on("message", (data) => {
         const frame = JSON.parse(data.toString());
         peer.frames.push(frame);
-        if (frame.t === "hello") return ws.send(JSON.stringify(peer.welcome));
+        if (frame.t === "hello") return send(peer.welcome);
         const answer = peer.reply(frame.id);
         if (!answer) return ws.terminate();
-        ws.send(JSON.stringify({ t: "push", seq: 1, channel: "inf:cards", payload: {} }));
-        ws.send(JSON.stringify(answer));
+        send({ t: "push", seq: 1, channel: "inf:cards", payload: {} });
+        send(answer);
       });
     });
   });

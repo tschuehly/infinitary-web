@@ -7,6 +7,8 @@ import { PROTOCOL_MAJOR } from "./axi.ts";
 import type { KeepInput } from "./secrets.ts";
 
 type Result = { kept: boolean; words?: string };
+// Infinitary's frame limit: unrelated pushes can be much larger than the keep result.
+const MAX_FRAME_BYTES = 64 * 1024 * 1024;
 const closed = { kept: false, words: "Infinitary is closed on the Mac. Open it and try again." };
 const refused = { kept: false, words: "Could not connect to Secrets on the Mac. Check Infinitary there." };
 const uncertain = { kept: false, words: "No confirmation from the Mac. Check Secrets there before saving again." };
@@ -47,17 +49,31 @@ export async function keepSecrets(folder: string, input: KeepInput): Promise<Res
           createConnection: () => socket,
           headers: { "x-infinitary-local-key": key },
           perMessageDeflate: false,
-          // Infinitary's frame limit: unrelated pushes can be much larger than the keep result.
-          maxPayload: 64 * 1024 * 1024,
+          maxPayload: MAX_FRAME_BYTES,
         });
         ws = client;
+        let parts: { remaining: number; text: string } | undefined;
         client.on("error", fail).on("close", fail);
         client.once("open", () => client.send(JSON.stringify({ t: "hello", protocolVersion: `${PROTOCOL_MAJOR}.0.0`, changes: ["secrets-ask"] })));
         client.on("message", (data, binary) => {
           if (done) return;
           try {
             if (binary) return fail();
-            const frame = JSON.parse(data.toString());
+            // Protocol 16 can split even the welcome across consecutive text messages after a byte-count header.
+            const text = data.toString();
+            if (parts) {
+              parts.remaining -= Buffer.byteLength(text);
+              if (!text || parts.remaining < 0) return fail();
+              parts.text += text;
+              if (parts.remaining) return;
+            }
+            const frame = JSON.parse(parts?.text ?? text);
+            if (!parts && frame.t === "parts") {
+              if (!Number.isInteger(frame.bytes) || frame.bytes < 1 || frame.bytes > MAX_FRAME_BYTES) return fail();
+              parts = { remaining: frame.bytes, text: "" };
+              return;
+            }
+            parts = undefined;
             if (!sent) {
               if (frame.t !== "welcome" || frame.access !== "full" || typeof frame.protocolVersion !== "string" ||
                   !/^\d+\.\d+\.\d+$/.test(frame.protocolVersion) || Number.parseInt(frame.protocolVersion, 10) !== PROTOCOL_MAJOR ||
