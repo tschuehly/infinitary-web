@@ -215,6 +215,26 @@ function grow(capsule) {
   field.style.height = "auto";
   if (field.scrollHeight) field.style.height = `${field.scrollHeight}px`;
   capsule.classList.toggle("ready", Boolean(textOf(capsule) || attachedTo(capsule).length));
+  const card = capsule.closest(".card");
+  if (card) discloseDraft(card);
+}
+
+// A front choice sends the words from the back too. Never preview the separate protected inputs.
+function discloseDraft(card) {
+  const reply = card.querySelector("[data-axr-reply]");
+  const words = textOf(reply);
+  const files = attachedTo(reply).length;
+  let cue = card.querySelector(":scope > .draft-cue");
+  if (!words && !files) return cue?.remove();
+  if (!cue) {
+    cue = el("button", "draft-cue");
+    cue.type = "button";
+    cue.dataset.threadCue = "";
+    card.querySelector(":scope > .actions").before(cue);
+  }
+  const ordinary = card.querySelector(".actions [data-axr-act]");
+  const label = card.querySelector("[data-axr-keep]") ? `With ${ordinary?.textContent ?? "reply"}` : "Sends with choice";
+  cue.replaceChildren(files ? "Send files first" : label, el("span", "", words), "Edit");
 }
 
 const sizeWords = (bytes) =>
@@ -571,6 +591,7 @@ function frameMessage(event) {
   const card = frame?.closest(".card");
   if (!state || !card) return;
   if (data.type === "ready") {
+    frame.style.height = "";
     state.ready = true;
     state.readies += 1;
     toFrame(frame, { type: "theme", theme: pageTheme(), compact: compactText() });
@@ -582,6 +603,7 @@ function frameMessage(event) {
   if (data.type === "height") {
     const px = Number(data.px);
     if (Number.isFinite(px)) frame.style.height = `${Math.max(0, Math.min(Math.ceil(px), 100000))}px`;
+    if (px > 0 && visibleCard() === card) reportSeen(card, rowFor(shown));
   } else if (data.type === "answers") {
     state.reading = readingFrom(data);
     drawFooter(card);
@@ -839,6 +861,7 @@ function redraw(card, fresh) {
     keepDraft(card, false);
     if (card.contains(reply)) reply.remove();
   }
+  discloseDraft(card);
   wireBody(freshBody);
   if (freshBody.matches(".framed")) startFrame(card, carried);
   else putPicks(freshBody, picks);
@@ -941,6 +964,7 @@ function setThread(card, state) {
     threadToFoot(card);
     readAuthorLine(card);
   }
+  if (!opening && visibleCard() === card) reportSeen(card, rowFor(shown));
   if (card.querySelector("[data-axr-reply] textarea") === document.activeElement && !phone()) return;
   const next = opening ? (besideRoom() ? ".thread-collapse" : ".thread-done") : ".thread-open";
   card.querySelector(next)?.focus({ preventScroll: true });
@@ -1013,12 +1037,16 @@ function markAuthorLine(card) {
   readAuthorLine(card);
 }
 
+function frameDrawn(card) {
+  const frame = frameOf(card);
+  return !frame || (frames.get(frame)?.ready && frame.getBoundingClientRect().height > 0);
+}
 const sightings = new Map();
 function reportSeen(card, row) {
   if (!row.updateId || row.seen || !openingOf(row.version) || off || !window.requestAnimationFrame) return;
   // Replies can change the update without changing the offer. Wait for the matching lines to
   // draw and recheck after paint: neither a prefetch nor a card behind a modal counts.
-  if (card.querySelector(".thread-list").dataset.update !== row.updateId) return;
+  if (card.querySelector(".thread-list").dataset.update !== row.updateId || !frameDrawn(card)) return;
   const stamp = JSON.stringify([row.version, row.updateId]);
   if (sightings.get(row.id) === stamp) return;
   sightings.set(row.id, stamp);
@@ -1026,7 +1054,7 @@ function reportSeen(card, row) {
   requestAnimationFrame(() => requestAnimationFrame(async () => {
     if (sightings.get(row.id) !== stamp) return;
     if (visibleCard() !== card || rowFor(shown)?.updateId !== row.updateId || rowFor(shown)?.seen || versionIn(shown) !== row.version ||
-        card.querySelector(".thread-list").dataset.update !== row.updateId || !card.getClientRects().length) {
+        card.querySelector(".thread-list").dataset.update !== row.updateId || !card.getClientRects().length || !frameDrawn(card)) {
       sightings.delete(row.id);
       return;
     }
@@ -1154,7 +1182,6 @@ function syncAttention(reset = false) {
 
 function replyPill(row) {
   byId("axr-reply-pill")?.remove();
-  byId("axr-pill")?.remove();
   const pill = el("button", "pill reply-pill", el("strong", "", "REPLY"), el("span", "", row.title));
   pill.type = "button";
   pill.id = "axr-reply-pill";
@@ -1198,7 +1225,15 @@ async function show(id) {
     if (fresh) card = redraw(held, fresh);
   }
   // A card already there is left alone: putting it in again would reset its scroll and drop the focus in it.
-  if (holder.firstElementChild !== card || holder.childElementCount > 1) holder.replaceChildren(card);
+  if (holder.firstElementChild !== card || holder.childElementCount > 1) {
+    // Remount loads a new sandbox document; its predecessor's height and handshake do not count.
+    const frame = frameOf(card);
+    if (frame) {
+      Object.assign(frames.get(frame), { ready: false, loads: 0, readies: 0 });
+      frame.style.height = "";
+    }
+    holder.replaceChildren(card);
+  }
   applyKey(card);
   updateControls(card);
   threadToFoot(card);
@@ -1508,7 +1543,7 @@ async function readHomeOnce() {
   if (answered) replyPill(answered);
   const pill = byId("axr-pill");
   if (pill && !rowFor(pill.dataset.card)) pill.remove();
-  if (arrived.length && view !== "home" && !answered) showPill(arrived[0]);
+  if (arrived.length && view !== "home") showPill(arrived[0]);
   const open = new Map([...now.cards, ...now.aside].map((row) => [row.id, row]));
   const replyNotice = byId("axr-reply-pill");
   if (replyNotice && !open.has(replyNotice.dataset.card)) replyNotice.remove();
@@ -1584,7 +1619,6 @@ async function saveSecrets(card, button) {
   };
   const missing = fields.find((field) => !field.value);
   if (missing || !fields.length) {
-    if (onBack(card)) setThread(card, "closed");
     refuse("Fill in each secret before saving.");
     missing?.focus();
     return;
@@ -1611,7 +1645,10 @@ async function press(card, button) {
   if (off || card.dataset.pressing || card !== current() || !onStage(card) || needsRedraw(card)) return;
   card.dataset.pressing = "yes";
   try {
-    if (button.hasAttribute("data-axr-keep")) return await saveSecrets(card, button);
+    if (button.hasAttribute("data-axr-keep")) {
+      if (onBack(card)) return setThread(card, "closed");
+      return await saveSecrets(card, button);
+    }
     const reply = card.querySelector("[data-axr-reply]");
     const done = button.hasAttribute("data-axr-done");
     const frame = frameOf(card);
@@ -2430,7 +2467,10 @@ if (root) {
     else if (data.rowAside) putAside(data.rowAside, true);
     else if (data.rowDone) doneFromList(data.rowDone);
     else if (!card) return;
-    else if (data.threadCue !== undefined) setThread(card, "open");
+    else if (data.threadCue !== undefined) {
+      setThread(card, "open");
+      if (button.classList.contains("draft-cue")) card.querySelector("[data-axr-reply] textarea")?.focus();
+    }
     else if (data.threadCollapse !== undefined) setThread(card, "closed");
     else if (card.querySelector(".body").contains(button)) {
       event.preventDefault();

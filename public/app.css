@@ -189,7 +189,7 @@ a { color: var(--accent); }
 .msg time { font: 12.57px var(--font-mono); color: var(--fg-3); white-space: nowrap; }
 
 /* One live card: the two edges behind it carry no duplicate controls or frames. */
-#axr-bars, .first-mate, .talk-label, #axr-sending { display: none; }
+#axr-bars, .first-mate, .talk-label, #axr-sending, .draft-cue { display: none; }
 .conversation-scroll { display: contents; }
 .thread-open { position: relative; }
 .thread-open.working { border-color: var(--hot); box-shadow: 0 0 0 2px var(--hot-dim); }
@@ -205,6 +205,7 @@ a { color: var(--accent); }
 .work-cue:not([hidden]) + .thread-cue, .card:is([data-thread="rest"], [data-thread="open"]) .work-cue { display: none; }
 .live-words { padding: 8px 10px; border-left: 2px solid var(--hot); background: var(--hot-dim); margin: 0 16px 10px; border-radius: 0 9px 9px 0; color: var(--fg-2); font-size: 14px; font-style: italic; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10em; overflow-y: auto; }
 .live-words::after { content: "▍"; color: var(--hot); font-style: normal; }
+#axr:has(#axr-reply-pill) #axr-pill { display: none; }
 .reply-pill { top: calc(var(--bar-h, 54px) + 6px); display: flex; align-items: center; gap: 8px; max-width: min(94vw, 460px); }
 .reply-pill strong { color: var(--accent); font: 600 11px var(--font-mono); letter-spacing: .06em; }
 .reply-pill span { overflow: hidden; text-overflow: ellipsis; }
@@ -237,6 +238,9 @@ a { color: var(--accent); }
   .card > .face > h1 { margin-top: 4px; }
   .card[data-thread="none"]:has(> [data-axr-reply], .work-cue:not([hidden])) :is(.thread-pin, .pin-room) { display: flex; }
   .card[data-thread="open"] > .face, .card:not([data-thread="open"]) > .capsule, .card .thread-collapse { display: none; }
+  .card[data-thread="open"] [data-axr-keep] { display: none; }
+  .card:not([data-thread="open"]) > .draft-cue { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius-m); background: var(--accent-dim); color: var(--accent); font: 13px/1.5 var(--font-ui); text-align: left; cursor: pointer; }
+  .draft-cue span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-1); }
   .card[data-thread="open"] > .thread, .card[data-thread] .work-cue:not([hidden]) { display: block; }
   .card .thread-head { padding: 10px 0; position: sticky; top: 0; z-index: 1; background: var(--bg-2); }
   .card .thread-head .label { font-size: 12.5px; }

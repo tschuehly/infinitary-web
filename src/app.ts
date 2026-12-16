@@ -133,7 +133,10 @@ function stage(cards: Card[], board?: Board) {
     ...(card.holdsPlace ? { holdsPlace: true } : {}),
   });
   return {
-    merged: board?.tasks.filter((task) => task.closedReason === "merged" || task.closedReason === "landed").map((task) => task.id),
+    // Delivery can settle while a question keeps the task open. Keep the same id through closure.
+    merged: board?.tasks.filter(({ delivery, closedReason }) =>
+      delivery?.landedMode || delivery?.ci === "merged" || closedReason === "merged" || closedReason === "landed",
+    ).map((task) => task.id),
     crew: board?.tasks.filter((task) => task.activity === "running").length,
     cards: stacked.filter((card) => !card.minimized).map(row),
     aside: cards.filter((card) => card.minimized).toSorted((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)).map(row),

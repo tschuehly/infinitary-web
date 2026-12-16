@@ -71,7 +71,13 @@ export type Reply = { who: string; at: string; text: string };
 
 export type Board = {
   projects: { id: string; key: string; name: string }[];
-  tasks: { id: string; key: string; activity?: string | null; closedReason?: string | null }[];
+  tasks: {
+    id: string;
+    key: string;
+    activity?: string | null;
+    closedReason?: string | null;
+    delivery?: { landedMode?: string; ci?: string } | null;
+  }[];
 };
 
 /** The part of `inf:quota:snapshot` the page draws. The account's email (`accountLabel`, `account`) is left out on purpose. */

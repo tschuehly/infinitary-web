@@ -9,6 +9,7 @@ import { getRequestListener } from "@hono/node-server";
 import { chromium, type Page } from "playwright";
 import { sampleState } from "../sample.ts";
 import { setUp } from "../support/app.ts";
+import { secretCard } from "../support/secrets.ts";
 
 // User request: "I dont want to reload the web app when a card changes and for all other things. Everything
 // should be hot swapped". Each test is one of the approved plan's journeys, on a phone and on a desktop window.
@@ -553,4 +554,124 @@ test("phone thread follows a waiting reply through live words, a step, a whole a
   await page.getByRole("button", { name: "Close", exact: true }).tap();
   await page.locator("#axr-empty").waitFor();
   assert.deepEqual(world().changes().map((args) => args[1]), ["inf:cards:note-done"]);
+});
+
+// A shared sighting must wait for the current sealed document, not its surrounding card or an old frame.
+test("deck waits for the framed update to draw on mount, return and revision", { timeout: 35000 }, async (t) => {
+  const { page, bump, world } = await open(sizes[0]!, t, [card(), second({
+    body: "<p>Choose the pace for nightly checks.</p><style>p{margin:0}</style>", currentUpdateId: "pace-first", currentUpdateSeen: false,
+  })]);
+  const reports: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/cards/card-b/seen")) reports.push(request.postDataJSON().updateId);
+  });
+  const seen = () => world().inputs().filter((call) => call.channel === "inf:cards:seen-update").map((call) => call.values[2]);
+  const expected: string[] = [];
+  for (const update of ["pace-first", "pace-answer", "pace-revision"]) {
+    const hold = Promise.withResolvers<void>();
+    const reached = page.waitForRequest(/\/cards\/card-b\/frame\?/, { timeout: 8000 });
+    await page.route(/\/cards\/card-b\/frame\?/, async (route) => {
+      await hold.promise;
+      await route.continue();
+    }, { times: 1 });
+    if (update === "pace-answer") {
+      await page.getByRole("button", { name: "Previous card" }).tap();
+      await titleBecomes(page, "Choose a route");
+      bump((state) => Object.assign(state.cards[1], { currentUpdateId: update, currentUpdateSeen: false }));
+      await page.locator("#axr-bars .unread").waitFor();
+    }
+    if (update === "pace-revision") bump((state) => Object.assign(state.cards[1], { offerId: "offer-revised", currentUpdateId: update, currentUpdateSeen: false }));
+    else await page.getByRole("button", { name: "Next card" }).tap();
+    await reached;
+    await page.locator(`.thread-list[data-update="${update}"]`).waitFor({ state: "attached" });
+    // Give the outer card its two paints while the actual document is still blocked.
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))));
+    const before = reports.slice();
+    const height = await page.locator(".body > iframe").evaluate((frame) => frame.getBoundingClientRect().height);
+    try {
+      assert.equal(height, 0, "a document being loaded has no previous height");
+      assert.deepEqual(before, expected, "a blank frame is not a sighting");
+    } finally { hold.resolve(); }
+    assert.equal((await page.waitForResponse("**/cards/card-b/seen", { timeout: 8000 })).status(), 200);
+    assert.ok(await page.locator(".body > iframe").isVisible());
+    expected.push(update);
+    assert.deepEqual(seen(), expected);
+  }
+});
+
+// A protected Save belongs only with its masked fields and warning, even if a key invokes it from the back.
+test("deck keeps protected Save on the face, not beside the ordinary reply", async (t) => {
+  const { page } = await open(sizes[0]!, t, [card(secretCard())]);
+  const keep = page.locator("[data-axr-keep]");
+  const requests: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST") requests.push(new URL(request.url()).pathname); });
+  for (const field of await page.locator("[data-axr-secret]").all()) await field.fill(crypto.randomUUID());
+  await page.locator(".thread-open").tap();
+  await page.getByLabel("Reply to this card").waitFor({ timeout: 3000 });
+  assert.ok(await page.getByRole("button", { name: "Don’t save" }).isVisible());
+  assert.equal(await keep.isVisible(), false);
+  await keep.evaluate((button: HTMLButtonElement) => button.click());
+  await page.locator(".secret-fields").waitFor({ timeout: 3000 });
+  await keep.waitFor({ timeout: 3000 });
+  assert.deepEqual(requests, []);
+});
+
+// The choice carries the reply's words even on the front, so the draft must be disclosed there too.
+test("deck shows and edits the draft that a choice or note will send", async (t) => {
+  const { page, world } = await open(sizes[0]!, t, [card({ body: "<p>Enable the home route?</p>" }), second({
+    body: "<p>Nightly runs are now enabled.</p>", actions: [], noteDone: { label: "Got it" },
+  })]);
+  for (const action of ["Approve", "Got it"]) {
+    const words = action === "Approve" ? "Keep home Wi-Fi." : "Read the nightly report.";
+    const draft = page.locator(".draft-cue");
+    assert.equal(await draft.isVisible(), false);
+    await page.locator(".thread-open").tap();
+    await page.getByLabel("Reply to this card").fill(words);
+    await page.locator(".thread-done").tap();
+    await draft.waitFor({ timeout: 2500 });
+    assert.ok((await draft.innerText()).includes(words));
+    await draft.tap();
+    assert.equal(await page.getByLabel("Reply to this card").inputValue(), words);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: action, exact: true }).tap();
+    if (action === "Approve") {
+      await titleBecomes(page, "Pick a pace");
+      assert.ok(world().changes()[0]!.includes(`anything_else=${words}`));
+    } else {
+      await page.locator("#axr-empty").waitFor();
+      assert.deepEqual(world().inputs().find(({ channel }) => channel === "inf:cards:note-done")?.values[2],
+        { answers: [{ name: "anything_else", values: [], changed: true, written: words }] });
+    }
+  }
+});
+
+// The live Reply notice temporarily takes the New card slot, never the arrival itself.
+test("deck restores a simultaneous new card notice when Reply expires", async (t) => {
+  const { page, bump } = await open(sizes[0]!, t, [card({ awaiting: "answer", sentBackAt: 1796509200000 })]);
+  await page.locator('[data-tab="tasks"]').tap();
+  bump((state) => { delete state.cards[0].awaiting; state.cards.push(second()); });
+  const reply = page.locator("#axr-reply-pill");
+  const arrival = page.locator("#axr-pill");
+  await reply.waitFor({ timeout: 8000 });
+  assert.equal(await arrival.isVisible(), false);
+  assert.equal(await arrival.count(), 1, "the arrival is pending");
+  await reply.waitFor({ state: "detached", timeout: 6500 });
+  assert.ok(await arrival.isVisible());
+  await arrival.tap();
+  await titleBecomes(page, "Pick a pace");
+});
+
+// A merge may leave a question open. Celebration follows delivery, not eventual task closure.
+test("deck celebrates a continuing local and hosted merge once each", async (t) => {
+  const { page, bump } = await open(sizes[0]!, t);
+  const celebration = page.locator('#axr-talk canvas[aria-label="First mate: celebrate"]');
+  for (const [index, delivery] of [{ landedMode: "fast-forward" }, { ci: "merged" }].entries()) {
+    bump((state) => { state.channels = ["inf:tasks"]; state.board.tasks[index].delivery = delivery; });
+    await celebration.waitFor({ timeout: 6000 });
+    await celebration.waitFor({ state: "hidden", timeout: 4000 });
+    const updated = page.waitForResponse("**/home");
+    bump((state) => { state.board.tasks[index].closedReason = index === 0 ? "landed" : "merged"; });
+    await (await updated).finished();
+    assert.equal(await celebration.isVisible(), false);
+  }
 });
