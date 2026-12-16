@@ -97,7 +97,8 @@ async function start(t: TestContext) {
   return { ask, signedIn, logged, fetched, published, pageToken, tunnel, other };
 }
 
-test("a request without the owner's Access token gets 403 and a log line naming only the reason", async (t) => {
+// The private failure log must not repeat the sign-in explanation sent to the browser.
+test("a request without the owner's Access token gets 403 and logs only an access category", async (t) => {
   const { ask, signedIn, logged } = await start(t);
   const past = Math.floor(Date.now() / 1000) - 60;
   const refusals: [string, Record<string, string>][] = [
@@ -114,7 +115,7 @@ test("a request without the owner's Access token gets 403 and a log line naming 
   for (const [reason, headers] of refusals) {
     logged.length = 0;
     assert.deepEqual(await ask(headers), { status: 403, text: `Refused: ${reason}.` });
-    assert.deepEqual(logged, [`refused GET: ${reason}`]);
+    assert.deepEqual(logged, ["failed action=read reason=access"]);
   }
   for (const path of ["/signin", "/app.js", "/events", "/manifest.webmanifest"])
     assert.equal((await ask({}, { path })).status, 403, path);

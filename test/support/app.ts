@@ -21,7 +21,11 @@ export function setUp(
   // Another server on the same folder is a restart: what the stand-in holds stays.
   if (!existsSync(file) || code === undefined) write(sampleState());
   process.env.STANDIN_STATE = file;
-  const { app, token } = createApp({ axi: axi(standin), taskRoot: folder, lanKey: key, gate: async (_c, signedIn) => decision(signedIn), code });
+  const logged: string[] = [];
+  const { app, token } = createApp({
+    axi: axi(standin), taskRoot: folder, lanKey: key, gate: async (_c, signedIn) => decision(signedIn), code,
+    log: (line) => logged.push(line),
+  });
   const headers = { host: "mac:8443", origin: "https://mac:8443", "x-axr-token": token };
   const post = (path: string, data: unknown, extra: Record<string, string> = {}) =>
     app.request(path, {
@@ -42,7 +46,7 @@ export function setUp(
         (argv[0] === "card" && ["act", "reply"].includes(argv[1] ?? "")) ||
         (argv[0] === "api" && argv.includes("--input") && !reading.has(argv[1] ?? "")),
     );
-  return { app, token, post, sent, inputs, changes, file, write };
+  return { app, token, post, sent, inputs, changes, file, write, logged };
 }
 
 /** The page's event stream; `until` forgets what it heard before, so each wait asks for a new event. */

@@ -114,7 +114,7 @@ export function behindAccess(otherwise: Gate): Gate {
 }
 
 /** Plain HTTP on loopback: only cloudflared, on this computer, is meant to connect. */
-export function serveCloudflare(app: Hono, access: Check, port: number, listening?: () => void) {
+export function serveCloudflare(app: Pick<Hono, "fetch">, access: Check, port: number, listening?: () => void) {
   return serve(
     { fetch: (request, env) => app.fetch(request, Object.assign(env, { access })), port, hostname: "127.0.0.1" },
     listening,

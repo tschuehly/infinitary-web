@@ -128,7 +128,7 @@ test("an approval on the Cloudflare address passes the browser's token and the l
 });
 
 test("a refusal sends refuse, and the service's own words come back when it refuses the token", async (t) => {
-  const { press, decisions } = await start(t, [request()], "cloudflare", {
+  const { press, decisions, logged } = await start(t, [request()], "cloudflare", {
     status: 403,
     body: { error: "an Access token older than 120 seconds: sign in again" },
   });
@@ -136,6 +136,8 @@ test("a refusal sends refuse, and the service's own words come back when it refu
   assert.equal(decisions[0]!.url, `/requests/${ID}/refuse`);
   assert.equal(answer.status, 409);
   assert.deepEqual(await answer.json(), { error: "an Access token older than 120 seconds: sign in again", code: "ADMIN_REFUSED" });
+  // The private failure log counts the decision without the token, digest or service's explanation.
+  assert.deepEqual(logged, ["failed action=admin reason=refused"]);
 });
 
 test("a press without a token, a digest or a valid word sends nothing", async (t) => {

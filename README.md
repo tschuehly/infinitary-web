@@ -157,7 +157,7 @@ or its certificates.
 
 Every device signed in with your Tailscale login counts as you, including a server you can reach from the Mac over SSH.
 
-The log names refusals and error codes, never card words or the key.
+For each failed request, the server logs fixed action and reason categories, for example `failed action=press reason=changed`. A missing thread after a successful reply logs `failed action=thread-read reason=unavailable`, not a failed reply. These lines count requests, not people or taps: a rejected old page key counts even if the refreshed page succeeds. They contain no words, card contents, identifiers, sign-in details or raw errors.
 
 ## Check
 

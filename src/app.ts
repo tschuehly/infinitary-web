@@ -10,6 +10,7 @@ import { type Axi, AxiFailure, type Card, isId, versionOf } from "./axi.ts";
 import { activityFragment, adminFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment, usageFragment } from "./pages.ts";
 import { type Attached, attached } from "./attachments.ts";
 import { cardDownloads, download, downloadId, taskDownloads } from "./downloads.ts";
+import { commandReason, type FailureEnv, logFailures } from "./failure-log.ts";
 import { liveFeed } from "./live.ts";
 import { withMemory } from "./memory.ts";
 
@@ -133,7 +134,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     (card.awaiting === undefined || card.sentBackAt !== undefined) && card.status !== "streaming",
   );
   const axi = withMemory({ ...direct, cards: availableCards }, live);
-  const app = new Hono();
+  const app = new Hono<FailureEnv>();
   /** Which way in each request came, from the gate's decision. */
   const via = new WeakMap<Request, string>();
 
@@ -163,6 +164,8 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
   const send = (c: Context, title: string, content: string, status: 200 | 401 | 502 = 200) =>
     c.html(page(title, token, content, code), status);
 
+  app.use(logFailures(log));
+
   app.use(async (c, next) => {
     c.header("Content-Security-Policy", POLICY);
     c.header("Referrer-Policy", "same-origin");
@@ -177,17 +180,22 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     const open = path === "/signin" || path === "/app.css" || path === "/app.js" || path === "/manifest.webmanifest" || /^\/icons\/(180|192|512)\.png$/.test(path) || path === "/htmx.js" || path === "/hx-sse.js";
     if (!decision.allow && !(decision.signIn && open)) {
       if (decision.signIn && c.req.method === "GET" && path === "/") return c.redirect("/signin");
-      log(`refused ${c.req.method}: ${decision.reason}`);
       return c.text(`Refused: ${decision.reason}.`, decision.signIn ? 401 : 403);
     }
     if (c.req.method !== "GET" && c.req.method !== "HEAD") {
       // The tailnet identity travels with any request the device makes, so a
       // change also proves it came from a page this server drew.
       const host = c.req.header("host") ?? "";
-      if (c.req.header("origin") !== `https://${host}`) return c.text("Refused: another site.", 403);
+      if (c.req.header("origin") !== `https://${host}`) {
+        c.set("failureReason", "origin");
+        return c.text("Refused: another site.", 403);
+      }
       const given =
         c.req.header("x-axr-token") ?? (path === "/signin" ? String((await c.req.parseBody()).token ?? "") : "");
-      if (given !== token) return c.json({ error: "This page is old.", code: "STALE_PAGE" }, 403);
+      if (given !== token) {
+        c.set("failureReason", "stale-page");
+        return c.json({ error: "This page is old.", code: "STALE_PAGE" }, 403);
+      }
     }
     await next();
   });
@@ -329,7 +337,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     if (!TASK_KEY.test(key)) return c.notFound();
     const [task, files] = await Promise.all([axi.task(key), taskDownloads(axi, key, taskRoot).catch((failure) => {
       if (!(failure instanceof AxiFailure)) throw failure;
-      log(`task files unavailable: ${failure.code}`);
+      c.set("fileFailure", commandReason(failure));
       return [];
     })]);
     return c.html(recordFragment(task, files));
@@ -366,8 +374,10 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     if (!REQUEST_ID.test(id) || (what !== "approve" && what !== "refuse") || typeof digest !== "string" || !digest)
       return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
     const accessToken = c.req.header("cf-access-jwt-assertion");
-    if (via.get(c.req.raw) !== "cloudflare" || !accessToken || !admin)
+    if (via.get(c.req.raw) !== "cloudflare" || !accessToken || !admin) {
+      c.set("failureReason", "read-only");
       return c.json({ error: "Approving is offered only on the Cloudflare address.", code: "READ_ONLY" }, 403);
+    }
     const refused: { value?: Response } = {};
     const sent = await once(c, ["admin", id, what, digest], async () => {
       const done = await admin.decide(id, what, digest, accessToken);
@@ -462,14 +472,17 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     maxSize: BODY_BYTES,
     onError: (c) => c.json({ error: "Those attachments are too large.", code: "TOO_LARGE" }, 413),
   });
-  const badAttachment = (refused: string) => ({ error: refused, code: "BAD_ATTACHMENT" });
+  const badAttachment = (c: Context<FailureEnv>, refused: string) => {
+    c.set("failureReason", "attachment");
+    return c.json({ error: refused, code: "BAD_ATTACHMENT" }, 400);
+  };
   const count = (sent: Attached) => sent.images.length + sent.files.length + sent.attachedFiles.length;
 
   app.post("/cards/:id/reply", limit, async (c) => {
     const id = c.req.param("id");
     const { text, images, attachments, version } = await c.req.json<{ text: unknown; images?: unknown; attachments?: unknown; version?: unknown }>();
     const sent = attached(images, attachments);
-    if ("refused" in sent) return c.json(badAttachment(sent.refused), 400);
+    if ("refused" in sent) return badAttachment(c, sent.refused);
     if (!isId(id) || typeof text !== "string" || (!text.trim() && !count(sent)))
       return c.json({ error: "Write your reply first.", code: "BAD_REPLY" }, 400);
     if (count(sent) && text.trim().length > REPLY_CHARS)
@@ -493,7 +506,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
   app.post("/say", limit, async (c) => {
     const { text, images, attachments, card, version } = await c.req.json<{ text: unknown; images?: unknown; attachments?: unknown; card?: unknown; version?: unknown }>();
     const sent = attached(images, attachments);
-    if ("refused" in sent) return c.json(badAttachment(sent.refused), 400);
+    if ("refused" in sent) return badAttachment(c, sent.refused);
     const words = typeof text === "string" ? text.trim() : "";
     if ((!words && !count(sent)) || words.length > SAY_CHARS || (card !== undefined && !isId(card)))
       return c.json({ error: "Write your message first, at most 20,000 characters.", code: "BAD_MESSAGE" }, 400);
@@ -541,8 +554,6 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
 
   app.onError((failure, c) => {
     const { message, code } = words(failure);
-    // Codes only: a refusal's words can quote the card.
-    log(`failed ${c.req.method}: ${failure instanceof AxiFailure ? code : failure.name}`);
     if (c.req.method === "GET" && c.req.header("accept")?.includes("text/html"))
       return send(c, message, messagePage(message), 502);
     return c.json({ error: message, code }, code === "CARD_UNAVAILABLE" ? 409 : 502);
