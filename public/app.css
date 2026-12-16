@@ -239,8 +239,7 @@ a { color: var(--accent); }
 .choice.danger { border-color: var(--danger); color: var(--danger); }
 .card[data-axr-unavailable] :is([data-inf-action], [data-inf-draft], .stepper),
 .card[data-axr-revising] [data-inf-action] { display: none !important; }
-.card[data-axr-unavailable] .capsule .line, .saved-draft .line { padding-inline: 8px; }
-.actions .unavailable { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
+.saved-draft .line { padding-inline: 8px; }
 .stepper { margin-right: auto; display: flex; align-items: center; gap: 2px; font: 12.5px var(--font-mono); color: var(--fg-3); }
 .stepper button { width: 32px; height: 37px; padding: 0; border: 0; background: transparent; color: var(--fg-2); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 button:disabled, textarea:disabled { opacity: .45; cursor: default; }

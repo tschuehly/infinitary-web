@@ -27,7 +27,12 @@ test("only released cards and active threads appear on Home, aside, conversation
   assert.deepEqual(home.aside!.map((row) => row.id), [aside.id]);
   const conversation = JSDOM.fragment(await (await app.request("/fragments/conversation?segment=cards")).text());
   assert.deepEqual([...conversation.querySelectorAll("[data-open-card]")].map((row) => row.getAttribute("data-open-card")), [note!.id, aside.id]);
-  for (const suffix of ["", "/fragment", "/thread"]) {
+  // A stale link should disappear into Home. A fragment must never substitute another card's form or thread.
+  const link = await app.request(path);
+  assert.equal(link.status, 302);
+  assert.equal(link.headers.get("location"), "/");
+  assert.equal((await app.request(`/cards/${note!.id}`)).status, 200);
+  for (const suffix of ["/fragment", "/thread"]) {
     assert.equal((await app.request(path + suffix)).status, 404, suffix);
     assert.equal((await app.request(`/cards/${note!.id}${suffix}`)).status, 200, suffix);
   }
@@ -69,4 +74,20 @@ test("before the watch catches up, closed context drops from words and files and
     [{ text: message.text, files: [{ name: "notes.md", text: notes.toString() }] }]);
   assert.equal((await post(`${path}/reply`, { version: message.version, text: "Keep the first option" })).ok, false);
   assert.equal(changes().length, 2);
+});
+
+// Closed links must leave the page on Home even if a different tab keeps the old list warm.
+test("a closed link goes straight to empty Home before the watch catches up", async (t) => {
+  const folder = mkdtempDisposableSync(join(tmpdir(), "web-readiness-"));
+  const { app, write } = setUp(undefined, folder.path);
+  const stream = await listen(app, (stop) => t.after(async () => { await stop(); folder[Symbol.dispose](); }));
+  await stream.until("work");
+  assert.equal((await app.request(path)).status, 200);
+  write({ ...state, cards: [] });
+  const link = await app.request(path);
+  assert.equal(link.status, 302);
+  assert.equal(link.headers.get("location"), "/");
+  const home = JSDOM.fragment(await (await app.request(link.headers.get("location")!)).text());
+  assert.ok(home.querySelector("#axr-empty:not([hidden])"));
+  assert.equal(home.querySelector("#axr-stage .card"), null);
 });

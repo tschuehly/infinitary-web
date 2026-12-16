@@ -118,6 +118,10 @@ function setReach(problem) {
   setOff(root);
 }
 function failed(failure) {
+  // A read or press can discover a withdrawal before the next live update. Refresh the list, never the press.
+  if (failure.code === "CARD_UNAVAILABLE") return readHome().catch((error) => {
+    if (error.code !== "CARD_UNAVAILABLE") failed(error);
+  });
   if (failure.code === "NO_CHANNEL") setReach(CLOSED);
   else if (failure.code === "NETWORK_READ") setReach(LOST);
   else say(failure.message);
@@ -362,20 +366,6 @@ function updateControls(card) {
   // Leave the author's own hidden attributes intact.
   card.toggleAttribute("data-axr-unavailable", !available);
   card.toggleAttribute("data-axr-revising", revised);
-  const actions = card.querySelector(".actions");
-  const notice = actions.querySelector(".unavailable");
-  if (available) notice?.remove();
-  else if (!notice && busyWith(card.dataset.axrId)) {
-    const discard = el("button", "choice", "Discard draft");
-    discard.type = "button";
-    discard.addEventListener("click", () => {
-      if (card !== current() || onStage(card)) return;
-      cards.delete(card.dataset.axrId);
-      touched.delete(card.dataset.axrId);
-      readHome().catch(failed);
-    });
-    actions.append(el("span", "unavailable", "Card unavailable.", discard));
-  }
 }
 
 // Keep displaced drafts in this page only, outside the live card and message composers.
@@ -386,7 +376,7 @@ function keepDraft(card, keepPicks) {
   if (!hasReply && !body) return;
   const draft = el("details", "saved-draft", el("summary", "", `Draft: ${card.querySelector("h1").textContent}`));
   if (body) {
-    for (const button of body.querySelectorAll("button")) button.remove();
+    for (const control of body.querySelectorAll("button, .downloads")) control.remove();
     draft.append(body);
   }
   if (hasReply) {
@@ -403,7 +393,9 @@ function keepDraft(card, keepPicks) {
 }
 
 function retire(id) {
-  keepDraft(cards.get(id), true);
+  const card = cards.get(id);
+  card.remove();
+  keepDraft(card, true);
   cards.delete(id);
   touched.delete(id);
 }
@@ -411,7 +403,7 @@ function retire(id) {
 /** Answering it: a pick, typed words, attachments, or the cursor inside it. */
 function busyWith(id) {
   const card = cards.get(id);
-  if (!card) return false;
+  if (!card || !onStage(card)) return false;
   const reply = card.querySelector("[data-axr-reply]");
   return touched.has(id) || Boolean(textOf(reply) || (reply && attachedTo(reply).length)) || card.contains(document.activeElement);
 }
@@ -663,6 +655,7 @@ async function show(id) {
   unread.delete(id);
   drawPager();
   const holder = byId("axr-stage");
+  document.title = rowFor(id)?.title ?? "Home";
   if (!id) return holder.replaceChildren();
   const held = cards.get(id);
   let card = held ?? (await fetchCard(id));
@@ -671,7 +664,7 @@ async function show(id) {
   // A card read ahead or answered earlier may have been revised, or have new thread lines, since.
   else if (versionIn(id) && held.dataset.axrVersion !== versionIn(id)) {
     const fresh = await fetchCard(id);
-    if (turn !== showing || !rowFor(id)) return;
+    if (turn !== showing || !rowFor(id) || held !== cards.get(id)) return;
     if (fresh) card = redraw(held, fresh);
   }
   // A card already there is left alone: putting it in again would reset its scroll and drop the focus in it.
@@ -885,8 +878,8 @@ function drawPager(force = false) {
 }
 
 /**
- * Which card to show after the list changed, as on the Mac. The one being
- * answered stays, whatever arrives or leaves. An arrival waits unread, last,
+ * Which card to show after the list changed, as on the Mac. A draft holds
+ * its place only while the card is open. An arrival waits unread, last,
  * unless its author declared it holds its place. A card that left gives the
  * stage to `departure`'s pick; several may have left at once.
  */
@@ -926,13 +919,16 @@ async function readHomeOnce() {
   const pill = byId("axr-pill");
   if (pill && !rowFor(pill.dataset.card)) pill.remove();
   if (arrived.length && view !== "home") showPill(arrived[0]);
+  const open = new Map([...now.cards, ...now.aside].map((row) => [row.id, row]));
+  // Remove a departed form and its phone sheet before waiting for the next card, even mid-edit.
+  for (const [id, card] of cards) {
+    const row = open.get(id);
+    if (!row || openingOf(row.version) !== openingOf(card.dataset.axrVersion)) retire(id);
+  }
+  if (location.pathname.startsWith("/cards/") && !open.has(location.pathname.slice("/cards/".length)))
+    history.replaceState({ tab: "home" }, "", "/");
   if (current()) updateControls(current());
-
-  if (fromList && shown && !idsOf(now.cards).includes(shown) && !busyWith(shown))
-    returnToList(departure(was, idsOf(now.cards), shown, [...unread]));
-
-  const open = new Set(idsOf([...now.cards, ...now.aside]));
-  // Retire stale rows even if reading the next card is slow or fails.
+  if (fromList && shown && !rowFor(shown)) returnToList(departure(was, idsOf(now.cards), shown, [...unread]));
   drawPager();
   if (sheet.open && segment === "cards" && JSON.stringify(before) !== JSON.stringify(now)) {
     for (const tile of sheet.querySelectorAll("[data-open-card]")) if (!open.has(tile.dataset.openCard)) tile.remove();
@@ -952,7 +948,6 @@ async function readHomeOnce() {
     if (cards.has(next)) settle(cards.get(next), fetched);
     else adopt(fetched);
   }
-  for (const id of cards.keys()) if (id !== next && !open.has(id)) retire(id);
   // The card head's task key follows the board, which a push may change with no card change.
   const drawnCard = current();
   if (drawnCard) applyKey(drawnCard);
@@ -1022,7 +1017,7 @@ async function press(card, button) {
     // A changed offer needs a fresh reading, not an automatic second press.
     if (failure.code === "REFUSED") {
       await readHome().catch(failed);
-      say(stage?.cards.concat(stage.aside).some((row) => row.id === id) ? "This card changed. Check it and press again." : "This card is not open any more.");
+      if (onStage(card)) say("This card changed. Check it and press again.");
     } else failed(failure);
   }
   delete card.dataset.pressing;

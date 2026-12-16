@@ -37,10 +37,10 @@ test("every joining stream receives cards and current talk even while a differen
   assert.match(snapshot, /data-talk-reply="Newest cards now come first\."/);
 });
 
-async function openPage() {
+async function openPage(path = "/") {
   const world = setUp();
-  const html = await (await world.app.request("/")).text();
-  const { window } = new JSDOM(html, { url: "https://mac:8443/", runScripts: "outside-only" });
+  const html = await (await world.app.request(path)).text();
+  const { window } = new JSDOM(html, { url: `https://mac:8443${path}`, runScripts: "outside-only" });
   const listeners = new Map<string, (event?: { data?: string }) => unknown>();
   const paths: string[] = [];
   let postGate: Promise<void> | undefined;
@@ -236,10 +236,14 @@ test("withdrawal leaves picks and words, no card commands, and a new message wit
   field.focus();
   const buttons = ["[data-axr-aside]", "[data-axr-act=save-defer]", "[data-axr-reply] .send"].map((s) => $<HTMLButtonElement>(s));
   const state = sampleState();
-  world.write({ ...state, cards: [state.cards[1]] });
+  world.write({ ...state, cards: [] });
   await emit("cards");
   await emit("closed");
   await emit("cards");
+  assert.equal($("#axr-stage .card"), null);
+  assert.equal($("#axr-empty").hidden, false);
+  assert.equal($("#axr-status").hidden, true);
+  assert.equal($(".saved-draft input[name=route]"), pick);
   assert.equal(pick.checked, true);
   assert.equal(field.isConnected, true);
   assert.equal(field.value, "Use the route we discussed");
@@ -263,10 +267,64 @@ test("withdrawal leaves picks and words, no card commands, and a new message wit
   assert.deepEqual(posts, [{ text: "Check the latest build" }]);
   assert.deepEqual(world.changes(), [["say", "--json", "--", "Check the latest build"]]);
   assert.equal(field.value, "Use the route we discussed");
-  $("#axr-stage .unavailable button").click();
-  await waitFor(() => $("#axr-stage .card")?.dataset.axrId === state.cards[1]!.id);
+  $(".saved-draft .choice").click();
   assert.equal(field.isConnected, false);
   assert.equal(world.changes().length, 1);
+});
+
+// A card that leaves while its phone thread is open must give way without a tap, not take the reply with it.
+test("a withdrawn phone thread gives way to the next card and keeps the original draft separate", async (t) => {
+  const state = sampleState();
+  const { world, window, $, emit } = await openPage(`/cards/${state.cards[0]!.id}`);
+  t.after(() => window.close());
+  $(".thread-open").click();
+  const field = $<HTMLTextAreaElement>("#axr-stage [data-axr-reply] textarea");
+  field.focus();
+  field.value = "Can we use the tablet too?";
+  world.write({ ...state, cards: [state.cards[1]] });
+  await emit("cards");
+  assert.equal($("#axr-stage h1").textContent, state.cards[1]!.title);
+  assert.equal($("#axr-stage [data-thread=open]"), null);
+  assert.equal(window.location.pathname, "/");
+  assert.equal($("#axr-status").hidden, true);
+  assert.equal($<HTMLTextAreaElement>("#axr-stage [data-axr-reply] textarea").value, "");
+  assert.equal($(".saved-draft textarea"), field);
+  assert.equal(field.value, "Can we use the tablet too?");
+  assert.deepEqual(world.changes(), []);
+});
+
+// A stale send can discover the withdrawal before a live update. Never turn it into a reply on the next card.
+test("a reply to a just-closed card brings up the next card without replaying the draft", async (t) => {
+  const { world, window, $, waitFor } = await openPage();
+  t.after(() => window.close());
+  const state = sampleState();
+  const field = $<HTMLTextAreaElement>("[data-axr-reply] textarea");
+  field.value = "Keep the first option";
+  world.write({ ...state, cards: [state.cards[1]] });
+  $("[data-axr-reply] .send").click();
+  await waitFor(() => Boolean($(".saved-draft")) || !$("#axr-status").hidden);
+  assert.equal($("#axr-status").hidden, true);
+  await waitFor(() => $("#axr-stage h1")?.textContent === state.cards[1]!.title);
+  assert.equal($(".saved-draft textarea"), field);
+  assert.equal(field.value, "Keep the first option");
+  assert.deepEqual(world.changes(), []);
+});
+
+// The last thread read can race a withdrawal. Home, not an error screen, should replace the closed thread.
+test("a missing thread returns to Home without overwriting the user's message", async (t) => {
+  const { world, window, $, emit } = await openPage();
+  t.after(() => window.close());
+  const message = $<HTMLTextAreaElement>("#axr-message textarea");
+  message.value = "Check the latest build";
+  message.focus();
+  world.write({ ...sampleState(), cards: [] });
+  await emit("thread");
+  assert.equal($("#axr-stage .card"), null);
+  assert.equal($("#axr-empty").hidden, false);
+  assert.equal($("#axr-status").hidden, true);
+  assert.equal(window.document.activeElement, message);
+  assert.equal(message.value, "Check the latest build");
+  assert.deepEqual(world.changes(), []);
 });
 
 // A lost submission may already have arrived. Neither a refresh nor a new opening may replay the old reply.

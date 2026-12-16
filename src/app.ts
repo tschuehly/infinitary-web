@@ -160,7 +160,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
       throw failure;
     }
   }
-  const send = (c: Context, title: string, content: string, status: 200 | 401 | 404 | 502 = 200) =>
+  const send = (c: Context, title: string, content: string, status: 200 | 401 | 502 = 200) =>
     c.html(page(title, token, content, code), status);
 
   app.use(async (c, next) => {
@@ -244,7 +244,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
   // Unlike choices, replies and message hints carry no version to Infinitary. Look past the watch cache
   // just before sending. A revision keeps its thread; a new opening with the same id does not.
   async function currentOpening(id: string, version: unknown) {
-    const card = (await availableCards()).find((one) => one.id === id);
+    const card = (await axi.refreshCards()).find((one) => one.id === id);
     if (!card || version === undefined) return card;
     if (typeof version === "string" && (version.split("/")[1] ?? "") === (card.lifecycleId ?? "")) return card;
   }
@@ -255,16 +255,16 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
   async function home(c: Context, wanted?: string) {
     let cards: Card[];
     try {
-      cards = await axi.cards();
+      cards = await (wanted === undefined ? axi.cards() : axi.refreshCards());
     } catch (failure) {
       if (!(failure instanceof AxiFailure) || failure.code !== "NO_CHANNEL") throw failure;
       // The page still opens, saying the Mac app is out of reach.
       return send(c, "Home", homePage(undefined, ""), 502);
     }
+    if (wanted !== undefined && !cards.some((card) => card.id === wanted)) return c.redirect("/");
     const now = stage(cards, await taskKeys());
-    const first = wanted === undefined ? now.cards[0]?.id : wanted;
+    const first = wanted ?? now.cards[0]?.id;
     const card = cards.find((one) => one.id === first);
-    if (wanted !== undefined && !card) return send(c, "Card unavailable", messagePage("Card unavailable"), 404);
     return send(c, card?.title ?? "Home", homePage(now, card ? await drawn(card) : ""));
   }
 
@@ -273,11 +273,11 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
   app.get("/home", async (c) => c.json(stage(await axi.cards(), await taskKeys())));
   app.get("/cards/:id/fragment", async (c) => {
     const card = await find(c.req.param("id"));
-    return card ? c.html(await drawn(card)) : c.notFound();
+    return card ? c.html(await drawn(card)) : c.json({ code: "CARD_UNAVAILABLE" }, 404);
   });
   app.get("/cards/:id/thread", async (c) => {
     const card = await find(c.req.param("id"));
-    return card ? c.html(threadFragment(await axi.thread(card.id))) : c.notFound();
+    return card ? c.html(threadFragment(await axi.thread(card.id))) : c.json({ code: "CARD_UNAVAILABLE" }, 404);
   });
 
   let talkDrawing: Promise<string> | undefined;
