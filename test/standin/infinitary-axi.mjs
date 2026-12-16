@@ -98,6 +98,8 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   answer({ rounds: older.slice(0, limit), more: older.length > limit });
 } else if (noun === "api" && verb === "inf:feed:recent") {
   answer(state.feed ?? []);
+} else if (noun === "api" && verb === "inf:quota:snapshot") {
+  answer(state.quota ?? null);
 } else if (noun === "api" && verb === "inf:tasks:board") {
   answer(state.board ?? { projects: [], tasks: [] });
 } else if (noun === "task" && verb === "list") {

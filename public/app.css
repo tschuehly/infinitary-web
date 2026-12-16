@@ -288,6 +288,17 @@ button:disabled, textarea:disabled { opacity: .45; cursor: default; }
 .task.working i { border-color: var(--accent); background: var(--accent-dim); }
 .task.done i { background: var(--fg-3); }
 .task .project { grid-column: 3; font: 11.5px var(--font-mono); color: var(--fg-3); }
+.usage { padding: 12px 0; border-bottom: 1px solid var(--line-1); }
+.usage h3 { margin: 0 0 6px; font: 15px/1.4 var(--font-ui); color: var(--fg-1); overflow-wrap: anywhere; }
+.usage-window { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; padding: 4px 0; font-size: 14px; }
+.usage-window b { font: 600 13px var(--font-mono); }
+.usage-window small { grid-column: 1 / -1; color: var(--fg-3); font: 11.5px var(--font-mono); }
+.meter { grid-column: 1 / -1; height: 6px; margin: 4px 0; border-radius: 3px; background: var(--bg-3); overflow: hidden; }
+.meter u { display: block; height: 100%; background: var(--ok); }
+.meter.warn u { background: var(--warn); }
+.meter.danger u { background: var(--danger); }
+.usage-note { margin: 4px 0 0; font: 12.5px var(--font-mono); color: var(--fg-2); }
+.usage-note.warn { color: var(--warn); }
 .event { grid-template-columns: 7px minmax(0, 1fr) auto; }
 .task > span:nth-child(3), .task .project, .event > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
 .event i { width: 7px; height: 7px; border-radius: 50%; background: var(--idle); align-self: center; }

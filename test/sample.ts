@@ -97,6 +97,14 @@ export function sampleState() {
       { kind: "info", text: "Started", at: 1796423100000, taskKey: "DEMO-11" },
       { kind: "ok", text: "Landed: newest cards come first", at: 1796430000000, taskKey: "DEMO-11" },
     ],
+    // Shaped like `inf:quota:snapshot`; the sign-in email fields are filled so a test can see they never reach the page.
+    quota: {
+      providers: [
+        { provider: "claude", label: "Claude", accountLabel: "me@example.test", account: "me@example.test", panelAccountLabel: "Account 1", plan: "Max", status: "ok", stale: false, windows: [{ id: "five_hour", label: "5 hours", percentRemaining: 62.4, resetText: "in 2h 10m" }, { id: "week", label: "Week", percentRemaining: 8, resetText: "Fri 9:00 AM" }], credits: { state: "available", usedPercent: 12 } },
+        { provider: "codex", label: "Codex", accountLabel: "Personal", plan: "Pro", status: "ok", stale: false, windows: [{ id: "week", label: "Week", percentRemaining: 41, resetText: "in 3d" }], credits: { state: "available", balance: "15.00" } },
+        { provider: "grok", label: "Grok", status: "unavailable", stale: true, windows: [], detail: "Could not be read this time." },
+      ],
+    },
     threads: {
       "card-1-route": [{ who: "crewmate", at: "2026-12-05T22:00:00.000Z", text: "Both routes take the same effort." }],
     },

@@ -7,7 +7,7 @@ import { streamSSE } from "hono/streaming";
 import type { Decision } from "./access.ts";
 import { type Admin, signedInAt } from "./admin.ts";
 import { type Axi, AxiFailure, type Card, isId, versionOf } from "./axi.ts";
-import { activityFragment, adminFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment } from "./pages.ts";
+import { activityFragment, adminFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment, usageFragment } from "./pages.ts";
 import { type Attached, attached } from "./attachments.ts";
 import { liveFeed } from "./live.ts";
 import { withMemory } from "./memory.ts";
@@ -310,6 +310,8 @@ export function createApp({ axi: direct, gate, lanKey, admin, log = () => {}, co
     const key = c.req.param("key");
     return TASK_KEY.test(key) ? c.html(recordFragment(await axi.task(key))) : c.notFound();
   });
+  app.get("/fragments/usage", async (c) => c.html(usageFragment(await axi.quota())));
+  app.get("/usage", async (c) => (c.req.header("accept")?.includes("text/html") ? home(c) : c.json(await axi.quota())));
   async function adminRequests() {
     try {
       return admin ? await admin.list() : undefined;

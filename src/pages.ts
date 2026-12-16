@@ -1,4 +1,4 @@
-import { type Card, type Reply, type Round, type LastTurn, type TaskLine, type FeedLine, type TaskRecord, versionOf } from "./axi.ts";
+import { type Card, type Reply, type Round, type LastTurn, type TaskLine, type FeedLine, type TaskRecord, type Quota, versionOf } from "./axi.ts";
 import type { AdminRequest } from "./admin.ts";
 import { cleanBody, isLivePreview } from "./clean.ts";
 
@@ -37,6 +37,7 @@ const ICONS = {
   home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   tasks: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
   admin: '<path d="M20 13c0 5-3.5 7.5-7.7 8.97a1 1 0 0 1-.6-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  usage: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   activity: '<path d="M22 12h-2.5a2 2 0 0 0-1.9 1.5l-2.4 8.4a.25.25 0 0 1-.5 0L9.2 2.2a.25.25 0 0 0-.5 0l-2.4 8.4A2 2 0 0 1 4.5 12H2"/>',
   attach: '<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
   send: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
@@ -215,6 +216,27 @@ function elapsed(at: number): string {
 export function activityFragment(lines: FeedLine[]): string {
   return lines.map((line) => `<div class="event ${escape(line.kind)}"><i></i><span>${line.taskKey ? `<span class="key">${escape(line.taskKey)}</span>` : ""}${escape(line.text)}</span><span class="age">${elapsed(line.at)}</span></div>`).join("") || '<p class="empty">No activity yet</p>';
 }
+/** Allowance left per account, read only; names come from `panelAccountLabel`, never a sign-in email. */
+export function usageFragment(quota: Quota): string {
+  if (!quota?.providers.length) return '<p class="empty">No usage is reported yet</p>';
+  return quota.providers
+    .map((one) => {
+      const name = [one.label, one.panelAccountLabel, one.plan].filter(Boolean).map((part) => escape(String(part))).join(" · ");
+      const windows = one.windows
+        .map((window) => {
+          const left = window.percentRemaining === undefined ? undefined : Math.max(0, Math.min(100, Math.round(window.percentRemaining)));
+          const reset = window.resetText ?? (window.resetsAtMs ? new Date(window.resetsAtMs).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
+          const level = left === undefined ? "" : left <= 10 ? " danger" : left <= 30 ? " warn" : "";
+          return `<div class="usage-window"><span>${escape(window.label)}</span><b>${left === undefined ? "?" : `${left}% left`}</b>${left === undefined ? "" : `<i class="meter${level}"><u style="width:${left}%"></u></i>`}<small>${reset ? `Resets ${escape(reset)}` : ""}</small></div>`;
+        })
+        .join("");
+      const credits = one.credits;
+      const money = credits?.unlimited ? "Credits: unlimited" : credits?.balance ? `Credits: ${escape(credits.balance)} left` : credits?.usedPercent !== undefined ? `Credits: ${Math.round(credits.usedPercent)}% of the monthly limit used` : "";
+      const note = one.status !== "ok" ? one.detail ?? one.status.replace("_", " ") : one.stale ? "Last reading is old" : "";
+      return `<article class="usage"><h3>${name}</h3>${windows}${money ? `<p class="usage-note">${money}</p>` : ""}${note ? `<p class="usage-note warn">${escape(note)}</p>` : ""}</article>`;
+    })
+    .join("");
+}
 export type AdminView = {
   /** Where the page is opened from: only the Cloudflare address may decide. */
   via: string | undefined;
@@ -318,7 +340,7 @@ type Stage = { cards: Row[]; aside: Row[] };
 
 /** The whole page: top bar, the three tabs, the message box and the Conversation sheet. */
 export function homePage(stage: Stage | undefined, card: string): string {
-  const tab = (name: "home" | "tasks" | "activity" | "admin", label: string) =>
+  const tab = (name: "home" | "tasks" | "activity" | "usage" | "admin", label: string) =>
     `<button type="button" role="tab" data-tab="${name}" aria-label="${label}" aria-selected="${name === "home"}">${icon(name)}${name === "admin" ? '<b class="badge" id="axr-admin-count" hidden></b>' : ""}</button>`;
   return `<div id="axr" data-stage="${escape(JSON.stringify(stage ?? null))}">
 <nav class="bar" id="axr-bar"><div class="barrow">
@@ -327,7 +349,7 @@ export function homePage(stage: Stage | undefined, card: string): string {
 <button type="button" class="count" id="axr-list-switch" aria-label="Show all cards as a list"></button>
 <button type="button" data-page="1" aria-label="Next card">${icon("right")}<i class="dot" hidden></i></button>
 </div>
-<div class="strip" role="tablist">${tab("home", "Home")}${tab("tasks", "Tasks")}${tab("activity", "Activity")}${tab("admin", "Admin")}</div>
+<div class="strip" role="tablist">${tab("home", "Home")}${tab("tasks", "Tasks")}${tab("activity", "Activity")}${tab("usage", "Usage")}${tab("admin", "Admin")}</div>
 <div class="side"><button type="button" class="aside" hidden></button></div>
 </div>
 <div class="logrow"><div id="axr-talk" hidden>
@@ -344,6 +366,7 @@ export function homePage(stage: Stage | undefined, card: string): string {
 </main>
 <main data-view="tasks" hidden></main>
 <main data-view="activity" hidden></main>
+<main data-view="usage" hidden></main>
 <main data-view="admin" hidden></main>
 <div id="axr-foot">
 ${capsule('id="axr-message"', "Message to your first mate", "Give your first mate a task", true)}

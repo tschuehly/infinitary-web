@@ -1297,7 +1297,11 @@ async function decideAdmin(button) {
   await readAdmin().catch(failed);
 }
 
-const READ = { tasks: readTasks, activity: readActivity, admin: readAdmin };
+async function readUsage() {
+  await htmx.ajax("GET", "/fragments/usage", { target: document.querySelector('[data-view="usage"]'), swap: "innerMorph" });
+}
+
+const READ = { tasks: readTasks, activity: readActivity, usage: readUsage, admin: readAdmin };
 
 /** Shows the main for the current tab; on a wide Home, Activity stays up in the rail. */
 function showViews() {
@@ -1315,7 +1319,7 @@ function openTab(name, changeHistory = true) {
   if (name === "home") byId("axr-pill")?.remove();
   drawPager();
   say("");
-  (name === "admin" || !railed() ? READ[name] : readActivity)?.(true)?.catch(failed);
+  (name === "admin" || name === "usage" || !railed() ? READ[name] : readActivity)?.(true)?.catch(failed);
 }
 
 /* ---------- resizable panels (desktop frame) ---------- */
@@ -1514,8 +1518,8 @@ if (root) {
   wireCardSwipes(document.querySelector('[data-view="home"]'));
   if (!stage) setReach(CLOSED);
   returnToPlace().catch(failed);
-  window.addEventListener("popstate", () => openTab(["/tasks", "/activity", "/admin"].includes(location.pathname) ? location.pathname.slice(1) : "home", false));
-  if (["/tasks", "/activity", "/admin"].includes(location.pathname)) openTab(location.pathname.slice(1), false);
+  window.addEventListener("popstate", () => openTab(["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname) ? location.pathname.slice(1) : "home", false));
+  if (["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname)) openTab(location.pathname.slice(1), false);
   // The cursor left a body field: a revision it held back draws now.
   root.addEventListener("focusout", () => {
     if (!waitingOnField) return;

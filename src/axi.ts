@@ -48,6 +48,20 @@ export type Board = {
   tasks: { id: string; key: string }[];
 };
 
+/** The part of `inf:quota:snapshot` the page draws. The account's email (`accountLabel`, `account`) is left out on purpose. */
+export type Quota = {
+  providers: {
+    label: string;
+    panelAccountLabel?: string;
+    plan?: string;
+    status: string;
+    stale?: boolean;
+    detail?: string;
+    windows: { label: string; percentRemaining?: number; resetText?: string; resetsAtMs?: number }[];
+    credits?: { state: string; balance?: string; usedPercent?: number; unlimited?: boolean };
+  }[];
+} | null;
+
 export type Picture = { mimeType: string; data: string; name?: string };
 
 type Said = { text: string; words?: string; problem?: boolean };
@@ -204,6 +218,9 @@ export function axi(command: string) {
     },
     board(): Promise<Board> {
       return api("inf:tasks:board");
+    },
+    quota(): Promise<Quota> {
+      return api("inf:quota:snapshot");
     },
     async thread(id: string): Promise<Reply[]> {
       return (await run<{ replies: Reply[] }>(["card", "thread", "--limit", "500", "--json", "--", id])).replies;
