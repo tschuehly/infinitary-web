@@ -102,6 +102,8 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   answer(state.quota ?? null);
 } else if (noun === "api" && verb === "inf:tasks:board") {
   answer(state.board ?? { projects: [], tasks: [] });
+} else if (noun === "api" && verb === "inf:tasks:detail") {
+  answer(state.details?.[id] ?? { id, key: state.board.tasks.find((task) => task.id === id)?.key, cards: [], events: [] });
 } else if (noun === "task" && verb === "list") {
   const tasks = state.tasks ?? [];
   print({ tasks: tasks.map(({ key, title, lane, activity, status }) => ({ key, title, lane, activity, status })), count: `${tasks.length} of ${tasks.length}` });
@@ -109,6 +111,16 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   print(state.tasks?.find((task) => task.key === id) ?? fail(`No task ${id}`, "REFUSED"));
 } else if (noun === "api" && verb === "inf:cards:list") {
   print({ channel: verb, value: state.cards });
+} else if (noun === "api" && verb === "inf:cards:file") {
+  // Protocol 16 reads by card and file id, with a numeric offset (not --string).
+  const [cardId, fileId, offset] = positional.slice(2).map((arg) => flags["--string"] ? arg : JSON.parse(arg));
+  const cards = [...state.cards, ...Object.values(state.details ?? {}).flatMap((detail) => detail.cards)];
+  const entry = cards.find((card) => card.id === cardId)?.files?.find((one) => one.id === fileId);
+  if (!entry || !Number.isSafeInteger(offset) || offset < 0 || !state.filePaths?.[fileId]) fail("No file piece.", "REFUSED");
+  const bytes = readFileSync(state.filePaths[fileId]);
+  if (bytes.length !== entry.bytes) fail("The kept copy changed.", "REFUSED");
+  answer({ name: entry.name, bytes: entry.bytes, sha256: entry.sha256, offset,
+    data: bytes.subarray(offset, offset + 1024 * 1024).toString("base64") });
 } else if (noun === "api" && verb === "inf:cards:picture") {
   const picture = state.pictures?.[id];
   if (!picture) fail("No card picture has that name.", "REFUSED");

@@ -92,6 +92,14 @@ a { color: var(--accent); }
 .face > h1 { font-size: 20px; margin: 10px 0; }
 .note { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--radius-m); background: var(--accent-dim); color: var(--fg-1); font-size: 14px; }
 .steps h2 { font-size: 16px; }
+.downloads { margin: 10px 0; border: 1px solid var(--line-1); border-radius: var(--radius-m); background: var(--bg-2); }
+.download-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; color: var(--fg-1); font: 14px/1.35 var(--font-ui); }
+.download-row + .download-row { border-top: 1px solid var(--line-1); }
+.download-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.download-row small { display: block; margin-top: 3px; color: var(--fg-3); font: 11px var(--font-mono); }
+.download-row a[download] { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border-radius: var(--radius-m); background: var(--accent-dim); color: var(--accent); font-weight: var(--weight-medium); text-decoration: none; }
+.download-row a[download]:hover { text-decoration: underline; }
+.download-row .icon { width: 16px; height: 16px; color: inherit; }
 
 /*
  * The card body, with the Mac's sizes times 16/14 so a phone reads it without

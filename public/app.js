@@ -1259,17 +1259,8 @@ async function openRecord(key) {
     if (!record.open) record.showModal();
     return;
   }
-  const task = await (await get(`/tasks/${encodeURIComponent(key)}`)).json();
   const record = byId("axr-record");
-  const facts = el("dl");
-  for (const [name, value] of [
-    ["Status", task.activity || task.status],
-    ["Goal", task.goal],
-    ["Outcome", task.outcome],
-    ["Waits for", task.blocked_by?.join(", ")],
-  ])
-    if (value) facts.append(el("dt", "", name), el("dd", "", value));
-  record.querySelector(".sheet-body").replaceChildren(el("div", "record", el("span", "key", task.key), el("h3", "", task.title), facts));
+  record.querySelector(".sheet-body").innerHTML = await (await get(`/fragments/tasks/${encodeURIComponent(key)}`)).text();
   record.showModal();
 }
 

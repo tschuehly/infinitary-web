@@ -9,6 +9,7 @@ import { type Admin, signedInAt } from "./admin.ts";
 import { type Axi, AxiFailure, type Card, isId, versionOf } from "./axi.ts";
 import { activityFragment, adminFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment, usageFragment } from "./pages.ts";
 import { type Attached, attached } from "./attachments.ts";
+import { cardDownloads, download, downloadId, taskDownloads } from "./downloads.ts";
 import { liveFeed } from "./live.ts";
 import { withMemory } from "./memory.ts";
 
@@ -103,6 +104,8 @@ export type Options = {
   /** Answers who is asking; `signedIn` says whether the request holds the key's session. */
   gate: (c: Context, signedIn: boolean) => Promise<Decision>;
   lanKey: string;
+  /** Only the Mac service, never a development preview, can read local report copies. */
+  taskRoot?: string;
   /** The Mac's admin approval service; without it the Admin tab says it is not reachable. */
   admin?: Admin;
   log?: (line: string) => void;
@@ -117,7 +120,7 @@ export function sameKey(typed: string, key: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function createApp({ axi: direct, gate, lanKey, admin, log = () => {}, code = codeOf() }: Options) {
+export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = () => {}, code = codeOf() }: Options) {
   const token = randomBytes(24).toString("base64url");
   // Derived from the key, so a restart keeps devices signed in and a new key signs them out.
   const session = createHmac("sha256", lanKey).update("infinitary-web session").digest("base64url");
@@ -308,7 +311,13 @@ export function createApp({ axi: direct, gate, lanKey, admin, log = () => {}, co
   });
   app.get("/fragments/tasks/:key", async (c) => {
     const key = c.req.param("key");
-    return TASK_KEY.test(key) ? c.html(recordFragment(await axi.task(key))) : c.notFound();
+    if (!TASK_KEY.test(key)) return c.notFound();
+    const [task, files] = await Promise.all([axi.task(key), taskDownloads(axi, key, taskRoot).catch((failure) => {
+      if (!(failure instanceof AxiFailure)) throw failure;
+      log(`task files unavailable: ${failure.code}`);
+      return [];
+    })]);
+    return c.html(recordFragment(task, files));
   });
   app.get("/fragments/usage", async (c) => c.html(usageFragment(await axi.quota())));
   app.get("/usage", async (c) => (c.req.header("accept")?.includes("text/html") ? home(c) : c.json(await axi.quota())));
@@ -374,6 +383,24 @@ export function createApp({ axi: direct, gate, lanKey, admin, log = () => {}, co
   app.get("/tasks/:key", async (c) => {
     const key = c.req.param("key");
     return TASK_KEY.test(key) ? c.json(await axi.task(key)) : c.notFound();
+  });
+
+  app.get("/downloads/:scope/:owner/:id", async (c) => {
+    const { scope, owner, id } = c.req.param();
+    if (c.req.method !== "GET" || !/^[\w-]{43}$/.test(id)) return c.notFound();
+    try {
+      // Re-read the owner, bypassing the watch cache even if a revision hasn't reached the page yet.
+      const files = scope === "card" && isId(owner)
+        ? (await direct.cards()).filter((card) => card.id === owner).flatMap(cardDownloads)
+        : scope === "task" && TASK_KEY.test(owner) ? await taskDownloads(direct, owner, taskRoot) : [];
+      const file = files.find((item) => downloadId(item) === id);
+      if (!file) return c.notFound();
+      const { body, headers } = await download(direct, file, c.req.raw.signal);
+      return c.body(body, { status: 200, headers });
+    } catch {
+      // A refused read may quote a private file name or path.
+      return c.text("This file is no longer available.", 404);
+    }
   });
 
   app.get("/pictures/:name", async (c) => {

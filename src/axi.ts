@@ -14,6 +14,18 @@ export type Action = {
   effect?: { kind?: string; target?: string };
 };
 
+export type CardFile = { id: string; name: string; bytes: number; sha256: string };
+type FilePiece = Omit<CardFile, "id"> & { offset: number; data: string };
+
+/** Only these parts of inf:tasks:detail can supply downloads; the full detail stays on the server. */
+export type TaskDetail = {
+  id: string;
+  key: string;
+  cards: { id: string; files?: CardFile[]; pictures?: { src: string; sha256?: string }[] }[];
+  events: { kind: string; actor: string; text: string }[];
+  liveValidation?: { rows: { evidence: { id: string; file: string; digest: string; bytes: number }[] }[] };
+};
+
 /** The fields of the app's own card record that the page draws. */
 export type Card = {
   id: string;
@@ -37,7 +49,8 @@ export type Card = {
   lifecycleId?: string;
   replies?: boolean;
   requiredActions?: { title: string; instructions?: string[] }[];
-  files?: unknown[];
+  files?: CardFile[];
+  pictures?: { id: string; sha256?: string }[];
   attachment?: unknown;
 };
 
@@ -224,6 +237,14 @@ export function axi(command: string) {
     },
     async thread(id: string): Promise<Reply[]> {
       return (await run<{ replies: Reply[] }>(["card", "thread", "--limit", "500", "--json", "--", id])).replies;
+    },
+    taskDetail(id: string): Promise<TaskDetail> {
+      return api("inf:tasks:detail", id);
+    },
+    async filePiece(card: string, file: string, offset: number, signal: AbortSignal): Promise<FilePiece> {
+      // Without --string the command parses each argument as JSON, including the numeric offset.
+      const args = [card, file, offset].map((value) => JSON.stringify(value));
+      return (await run<{ value: FilePiece }>(["api", "inf:cards:file", "--json", "--", ...args], signal)).value;
     },
     picture(name: string): Promise<{ contentType: string; data: string }> {
       return api("inf:cards:picture", name);

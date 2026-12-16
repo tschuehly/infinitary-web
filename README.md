@@ -34,7 +34,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - With Infinitary closed or the Mac out of reach, changes are off.
 - It follows the device's dark or light setting until you press the half-moon button in the top bar; that choice is kept in the browser on that device.
 
-Live previews, card files, browser handoffs and a merge's checks show only in Infinitary.
+Live previews, browser handoffs and a merge's checks show only in Infinitary.
 Starting or steering tasks, Settings, Panels and notifications are not here.
 
 On Android and desktop browsers that support the Fullscreen API, tap the fullscreen button in the top bar; tap it again to exit. Fullscreen ends when the page reloads. No tailnet or certificate change is required for that button. iPhone Safari does not provide page fullscreen through this button.
@@ -46,6 +46,12 @@ Use the stable LAN address configured for the certificate, for example `https://
 The home network needs a stable address, such as a DHCP reservation, before relying on this URL. A changed address needs a replacement server certificate with that address in its subject alternative names, and a newly installed app may have a different identity. The phone must trust the dedicated LAN CA. Install only the public CA certificate after verifying its fingerprint through a trusted channel. On Android, search Settings for **CA certificate** and install it from device storage; menu names vary by phone. To remove its trust, search Settings for **user credentials** or **trusted credentials**, select the CA under **User** and remove it. Trusting a CA permits it to issue other certificates the phone may trust; keep its private key protected on the Mac.
 
 Set both `lanCertificate` and `lanCertificateKey` to the server certificate and its private key, then restart the service. They must be PEM files. Keep the CA key separate and owner-only; never copy it to the phone. Before the server certificate expires, issue a replacement with the same CA, the stable address in its IP subject alternative name, and server authentication usage. Update the configured files and restart the service. Renew or replace the CA before its own expiry and install the new public CA on the phone through a trusted channel. Omitting both configuration fields keeps the original self-signed LAN fallback; configuring only one fails startup rather than silently changing the certificate.
+
+### Downloads
+
+Tap **Download** beside a file or image on a card to save it on the device running the browser. The browser may offer to open it. This does not press a card choice or save anything on the Mac. Open a task under **Tasks** for its current and past card files, and for evidence and files its reports name.
+
+Downloads require the same sign-in as the page. Each tap rechecks the card or task. The web address identifies the item, never a disk path. Infinitary supplies card attachments in pieces. For local reports the Mac service uses only the task's named `evidence/<filename>` files (also plain filenames in an `Evidence:` list), verified report handoffs and recorded validation evidence. It does not browse folders or follow links. Once the app removes a copy, it is no longer available.
 
 ### Attachments
 

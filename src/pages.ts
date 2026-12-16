@@ -1,6 +1,7 @@
 import { type Card, type Reply, type Round, type LastTurn, type TaskLine, type FeedLine, type TaskRecord, type Quota, versionOf } from "./axi.ts";
 import type { AdminRequest } from "./admin.ts";
 import { cleanBody, isLivePreview } from "./clean.ts";
+import { cardDownloads, type Download, downloadId } from "./downloads.ts";
 
 export function escape(text: string): string {
   return text.replace(/[&<>"']/g, (one) => `&#${one.charCodeAt(0)};`);
@@ -39,6 +40,7 @@ const ICONS = {
   admin: '<path d="M20 13c0 5-3.5 7.5-7.7 8.97a1 1 0 0 1-.6-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
   usage: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   activity: '<path d="M22 12h-2.5a2 2 0 0 0-1.9 1.5l-2.4 8.4a.25.25 0 0 1-.5 0L9.2 2.2a.25.25 0 0 0-.5 0l-2.4 8.4A2 2 0 0 1 4.5 12H2"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   attach: '<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
   send: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   minus: '<path d="M5 12h14"/>',
@@ -116,6 +118,16 @@ ${list}
   };
 }
 
+function downloads(owner: string, files: Download[]): string {
+  if (!files.length) return "";
+  const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `<div class="downloads">${files.map((file) => {
+    const name = escape(file.name);
+    const extra = file.kind === "image" ? "" : `<small>${size(file.bytes)}</small>`;
+    return `<div class="download-row"><span>${name}${extra}</span><a href="/downloads/${owner}/${downloadId(file)}" download="${name}" aria-label="Download ${name}">${icon("download")}Download</a></div>`;
+  }).join("")}</div>`;
+}
+
 function steps(card: Card): string {
   if (!card.requiredActions?.length) return "";
   return `<section class="steps"><h2>Steps only you can do</h2><ul>${card.requiredActions
@@ -152,9 +164,10 @@ export function kindOf(card: Card): "ended" | "note" | "attention" | "decision" 
 export function cardFragment(card: Card, taskKey: string | undefined, replies: Reply[]): string {
   const kind = kindOf(card)[0]!.toUpperCase() + kindOf(card).slice(1);
   const meta = card.meta === "firstmate" ? "first mate" : (card.meta ?? "");
+  const files = cardDownloads(card);
+  const owner = `card/${encodeURIComponent(card.id)}`;
   const notes = [
     isLivePreview(card.body) ? "Live preview: open it in Infinitary." : "",
-    card.files?.length ? "This card carries files: open them in Infinitary." : "",
     card.attachment ? "This card opens a browser: use Infinitary for it." : "",
     card.actions.some((action) => action.effect?.kind === "merge")
       ? "Checks and holds of this merge show only in Infinitary."
@@ -175,7 +188,7 @@ ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
 </header>
 <h1>${escape(card.title)}</h1>
 ${notes.map((note) => `<p class="note">${note}</p>`).join("")}
-<form class="body" autocomplete="off" hx-ignore>${cleanBody(card.body)}</form>
+<form class="body" autocomplete="off" hx-ignore>${downloads(owner, files.filter((file) => file.kind === "file"))}${cleanBody(card.body)}${downloads(owner, files.filter((file) => file.kind === "image"))}</form>
 ${steps(card)}
 ${cue}
 </div>
@@ -287,9 +300,10 @@ export function adminFragment(requests: AdminRequest[] | undefined, view: AdminV
   return notes.join("") + rows.join("");
 }
 
-export function recordFragment(task: TaskRecord): string {
+export function recordFragment(task: TaskRecord, files: Download[]): string {
   const facts = [["Status", task.activity || task.status], ["Goal", task.goal], ["Outcome", task.outcome], ["Waits for", task.blocked_by?.join(", ")]];
-  return `<div class="record"><span class="key">${escape(task.key)}</span><h3>${escape(task.title)}</h3><dl>${facts.filter(([, value]) => value).map(([name, value]) => `<dt>${escape(name!)}</dt><dd>${escape(value!)}</dd>`).join("")}</dl></div>`;
+  const list = downloads(`task/${encodeURIComponent(task.key)}`, files);
+  return `<div class="record"><span class="key">${escape(task.key)}</span><h3>${escape(task.title)}</h3><dl>${facts.filter(([, value]) => value).map(([name, value]) => `<dt>${escape(name!)}</dt><dd>${escape(value!)}</dd>`).join("")}${list ? `<dt>Files</dt><dd>${list}</dd>` : ""}</dl></div>`;
 }
 
 export function pagerFragment(at: number, count: number, aside: number, unread: number, ahead: number): string {

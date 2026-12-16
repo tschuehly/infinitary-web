@@ -21,7 +21,7 @@ export function setUp(
   // Another server on the same folder is a restart: what the stand-in holds stays.
   if (!existsSync(file) || code === undefined) write(sampleState());
   process.env.STANDIN_STATE = file;
-  const { app, token } = createApp({ axi: axi(standin), lanKey: key, gate: async (_c, signedIn) => decision(signedIn), code });
+  const { app, token } = createApp({ axi: axi(standin), taskRoot: folder, lanKey: key, gate: async (_c, signedIn) => decision(signedIn), code });
   const headers = { host: "mac:8443", origin: "https://mac:8443", "x-axr-token": token };
   const post = (path: string, data: unknown, extra: Record<string, string> = {}) =>
     app.request(path, {
