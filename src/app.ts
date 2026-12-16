@@ -128,12 +128,12 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
   const session = createHmac("sha256", lanKey).update("infinitary-web session").digest("base64url");
   const pressed = new Map<string, number>();
   const live = liveFeed(direct);
+  const axi = withMemory(direct, live);
   // Infinitary's onStage: a reply keeps the shown offer on stage while the author answers.
-  // Filter before caching so lists, links, threads and commands all see the same set.
-  const availableCards = async () => (await direct.cards()).filter((card) =>
-    (card.awaiting === undefined || card.sentBackAt !== undefined) && card.status !== "streaming",
-  );
-  const axi = withMemory({ ...direct, cards: availableCards }, live);
+  // Only a submission needs to distinguish an unreleased offer from a closed one.
+  const available = (card: Card) =>
+    (card.awaiting === undefined || card.sentBackAt !== undefined) && card.status !== "streaming";
+  const availableCards = async (fresh = false) => (await (fresh ? axi.refreshCards() : axi.cards())).filter(available);
   const app = new Hono<FailureEnv>();
   /** Which way in each request came, from the gate's decision. */
   const via = new WeakMap<Request, string>();
@@ -247,23 +247,28 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     const [board, thread] = await Promise.all([axi.board(), axi.thread(card.id)]);
     return cardFragment(card, board.tasks.find((task) => task.id === card.taskId)?.key, thread);
   }
-  const find = async (id: string) => (isId(id) ? (await axi.cards()).find((one) => one.id === id) : undefined);
+  const find = async (id: string) => (isId(id) ? (await availableCards()).find((one) => one.id === id) : undefined);
 
-  // Unlike choices, replies and message hints carry no version to Infinitary. Look past the watch cache
-  // just before sending. A revision keeps its thread; a new opening with the same id does not.
-  async function currentOpening(id: string, version: unknown) {
-    const card = (await axi.refreshCards()).find((one) => one.id === id);
-    if (!card || version === undefined) return card;
-    if (typeof version === "string" && (version.split("/")[1] ?? "") === (card.lifecycleId ?? "")) return card;
+  const unavailable = (message: string) => new AxiFailure(message, "CARD_UNAVAILABLE");
+  // Only choices carry a version to Infinitary. Check all other destinations past the watch cache.
+  // A revision keeps its thread; a new opening with the same id does not.
+  async function destination(id: string, version: unknown, kind: "choice" | "reply" | "aside" | "hint") {
+    const cards = await (kind === "choice" ? axi.cards() : axi.refreshCards());
+    const card = cards.find((one) => one.id === id);
+    const sameOpening = version === undefined ||
+      (typeof version === "string" && (version.split("/")[1] ?? "") === (card?.lifecycleId ?? ""));
+    if (kind === "hint") return card && sameOpening && available(card) ? card : undefined;
+    if (!card || !sameOpening) throw unavailable("That card closed.");
+    if (!available(card)) throw unavailable("That card is not ready yet.");
+    return card;
   }
-  const unavailable = () => new AxiFailure("This card is not available.", "CARD_UNAVAILABLE");
 
   const taskKeys = async () => new Map((await axi.board()).tasks.map((task) => [task.id, task.key]));
 
   async function home(c: Context, wanted?: string) {
     let cards: Card[];
     try {
-      cards = await (wanted === undefined ? axi.cards() : axi.refreshCards());
+      cards = await availableCards(wanted !== undefined);
     } catch (failure) {
       if (!(failure instanceof AxiFailure) || failure.code !== "NO_CHANNEL") throw failure;
       // The page still opens, saying the Mac app is out of reach.
@@ -278,7 +283,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
 
   app.get("/", (c) => home(c));
   app.get("/cards/:id", (c) => home(c, c.req.param("id")));
-  app.get("/home", async (c) => c.json(stage(await axi.cards(), await taskKeys())));
+  app.get("/home", async (c) => c.json(stage(await availableCards(), await taskKeys())));
   app.get("/cards/:id/fragment", async (c) => {
     const card = await find(c.req.param("id"));
     return card ? c.html(await drawn(card)) : c.json({ code: "CARD_UNAVAILABLE" }, 404);
@@ -314,7 +319,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
       more = next.more;
       if (!next.rounds.length) break;
     }
-    const cards = stage(await axi.cards());
+    const cards = stage(await availableCards());
     return c.html(conversationFragment(rounds, [...cards.cards, ...cards.aside].toSorted((a, b) => a.at - b.at), c.req.query("segment") === "cards", more));
   });
   app.get("/conversation", async (c) => {
@@ -450,7 +455,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     )
       return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
     return once(c, [id, version, action], async () => {
-      if (!(await find(id))) throw unavailable();
+      await destination(id, version, "choice");
       return axi.act(id, action, version, pairs as [string, string][]);
     });
   });
@@ -462,7 +467,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
       return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
     const [offerId, lifecycleId] = version.split("/");
     return once(c, [id, version, "note-done"], async () => {
-      if (!(await find(id))?.noteDone) throw unavailable();
+      if (!(await destination(id, version, "choice"))?.noteDone) throw unavailable("That choice is no longer available.");
       await axi.noteDone(id, { ...(offerId ? { offerId } : {}), ...(lifecycleId ? { lifecycleId } : {}) }, text.trim());
       return {};
     });
@@ -487,8 +492,8 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
       return c.json({ error: "Write your reply first.", code: "BAD_REPLY" }, 400);
     if (count(sent) && text.trim().length > REPLY_CHARS)
       return c.json({ error: "A reply with attachments takes 4,000 characters.", code: "BAD_REPLY" }, 400);
-    const card = await currentOpening(id, version);
-    if (!card || card.replies === false) throw unavailable();
+    const card = await destination(id, version, "reply");
+    if (card?.replies === false) throw unavailable("Replies are not available on that card.");
     if (count(sent)) await axi.replyWithAttached(id, text.trim(), sent);
     else await axi.reply(id, text.trim());
     return c.json({});
@@ -498,7 +503,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     const id = c.req.param("id");
     const { aside, version } = await c.req.json<{ aside: unknown; version?: unknown }>();
     if (!isId(id) || typeof aside !== "boolean") return c.json({ error: "No such card.", code: "BAD_ASIDE" }, 400);
-    if (!(await currentOpening(id, version))) throw unavailable();
+    await destination(id, version, "aside");
     await axi.setAside(id, aside);
     return c.json({});
   });
@@ -510,7 +515,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     const words = typeof text === "string" ? text.trim() : "";
     if ((!words && !count(sent)) || words.length > SAY_CHARS || (card !== undefined && !isId(card)))
       return c.json({ error: "Write your message first, at most 20,000 characters.", code: "BAD_MESSAGE" }, 400);
-    const context = card ? await currentOpening(card, version) : undefined;
+    const context = card ? await destination(card, version, "hint") : undefined;
     const visibleId = context?.minimized ? undefined : context?.id;
     if (count(sent)) await axi.converse(words, sent, visibleId);
     else await axi.say(words, visibleId);

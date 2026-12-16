@@ -135,3 +135,31 @@ test("a card's thread opens beside it on a wide window and as a full-screen shee
     assert.equal(await phone.locator("#axr-stage .thread-open").innerText(), "6", "the head's count follows the thread");
   } finally { await phoneBrowser.close(); }
 });
+
+// Web refusal report: a failed reply needs a visible reason even on top of the full-screen phone thread.
+test("reply feedback stays visible in the open phone thread without covering its messages", async () => {
+  using fixture = mkdtempDisposableSync(join(tmpdir(), "web-thread-"));
+  let expired = false;
+  const { app, write } = setUp(() => expired
+    ? { allow: false, signIn: true, reason: "sign in" } : { allow: true, via: "lan" }, fixture.path);
+  write({ ...sampleState(), threads: { "card-1-route": thread } });
+  await using server = createServer(getRequestListener(app.fetch));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 796 }, isMobile: true, hasTouch: true });
+    await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/`);
+    await page.locator(".thread-open").tap();
+    await page.locator("[data-axr-reply] textarea").fill("Does this work on a tablet?");
+    expired = true;
+    await page.locator("[data-axr-reply] .send").tap();
+    const notice = page.locator("#axr-status");
+    await notice.waitFor();
+    assert.ok(await notice.evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === node;
+    }), "the sheet must not hide the submission result");
+    assert.ok((await box(page, "#axr-status"))!.bottom <= (await box(page, ".thread-list"))!.top);
+    assert.match(await notice.innerText(), /sign in/i);
+  } finally { await browser.close(); }
+});

@@ -188,8 +188,10 @@ a { color: var(--accent); }
   .card[data-thread="open"] > :is(.capsule, .actions) { flex: none; margin-inline: 12px; }
   /* The questions it steps through are on the card, behind the sheet. */
   .card[data-thread="open"] .stepper { display: none !important; }
-  /* Its words show over the sheet, so a refusal of a press there is seen. */
-  body:has(.card[data-thread="open"]) #axr-status { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6; margin: 0; }
+  /* A sticky bar would trap its status below the sheet, regardless of the status's own z-index. */
+  #axr:has(main:not([hidden]) #axr-stage:not([hidden]) .card[data-thread="open"]) .bar { position: static; z-index: auto; }
+  #axr:has(main:not([hidden]) #axr-stage:not([hidden]) .card[data-thread="open"]) #axr-status { position: fixed; top: calc(6px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6; margin: 0; max-width: calc(100vw - 24px); }
+  #axr:has(#axr-status:not([hidden])) .card[data-thread="open"] .thread-head { margin-top: calc(6px + var(--status-h, 0px)); }
 }
 /* A wider window: the thread is a column beside the card, as wide as the Mac makes it (40% of the room, 288 to 360px). */
 #axr { --thread-w: clamp(288px, 40vw, 360px); --thread-room: 0px; }

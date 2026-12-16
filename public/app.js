@@ -7,50 +7,78 @@ const root = document.getElementById("axr");
 const byId = (id) => document.getElementById(id);
 
 let statusTimer;
-function say(message, confirmation = false) {
+let reviewOffer;
+function say(message, confirmation = false, offer) {
   const status = byId("axr-status");
   if (!status) return;
+  reviewOffer = offer;
   clearTimeout(statusTimer);
   status.textContent = message;
   status.hidden = !message;
   status.classList.toggle("confirmation", confirmation);
   if (message && confirmation) statusTimer = setTimeout(() => say(""), 3000);
 }
+const failure = (code, message) => Object.assign(new Error(message), { code });
+const uncertain = () => failure("NETWORK", "No confirmation from the Mac. Check there before sending it again.");
+function accessFailure(answer) {
+  if (answer.status === 401 || answer.type === "opaqueredirect" || answer.redirected)
+    return failure("SIGN_IN", "Sign in again to use the web app.");
+  if (answer.status === 403) return failure("ACCESS", "Access denied. Check your sign-in and network.");
+}
+
 async function freshKey() {
-  const { token: now } = await (await get("/page")).json();
-  token = now;
+  try {
+    const page = await (await get("/page")).json();
+    if (typeof page?.token === "string" && page.token) {
+      token = page.token;
+      return;
+    }
+  } catch (error) {
+    if (["SIGN_IN", "ACCESS"].includes(error.code)) throw error;
+    readFailed(error);
+  }
+  throw failure("STALE_PAGE", "Could not reconnect to the Mac. Nothing was sent.");
 }
 
 async function post(path, data, again = true) {
   let answer;
   try {
+    // Never let a redirect carry a submission to a second destination.
     answer = await fetch(path, {
       method: "POST",
+      redirect: "manual",
       headers: { "content-type": "application/json", "x-axr-token": token },
       body: JSON.stringify(data),
     });
   } catch {
-    // The request may have arrived before the line dropped.
-    throw Object.assign(new Error("This may not have reached the Mac. Check there before sending it again."), {
-      code: "NETWORK",
-    });
+    throw uncertain();
   }
-  const json = await answer.json().catch(() => ({ error: "Refused." }));
-  // A restarted server refuses the old key before it reads the press, so the press is sent once more, once.
-  if (json.code === "STALE_PAGE" && again) {
+  const json = await answer.json().catch(() => null);
+  // The server rejects an expired key before reading the submission. No other error permits a replay.
+  if (answer.status === 403 && json?.code === "STALE_PAGE") {
+    if (!again) throw failure("STALE_PAGE", "This page is out of date. Nothing was sent.");
     await freshKey();
     return post(path, data, false);
   }
-  if (!answer.ok) throw Object.assign(new Error(json.error), { code: json.code });
+  const denied = accessFailure(answer);
+  if (denied && json?.code !== "READ_ONLY") throw denied;
+  if (!json || typeof json !== "object" || Array.isArray(json) || json.code === "STALE_PAGE") throw uncertain();
+  if (!answer.ok || json.error) {
+    if (!json.error || typeof json.error !== "string" || ["BAD_ANSWER", "FAILED"].includes(json.code)) throw uncertain();
+    throw failure(json.code, json.error);
+  }
   return json;
 }
 async function get(path) {
   let answer;
-  try { answer = await fetch(path, { headers: { accept: "application/json" } }); }
-  catch { throw Object.assign(new Error(LOST), { code: "NETWORK_READ" }); }
+  try { answer = await fetch(path, { redirect: "manual", headers: { accept: "application/json" } }); }
+  catch { throw failure("NETWORK_READ", LOST); }
+  const denied = accessFailure(answer);
+  if (denied) throw denied;
   if (!answer.ok) {
-    const failure = await answer.json().catch(() => ({}));
-    throw Object.assign(new Error(failure.error ?? "Refused."), { code: failure.code });
+    const body = await answer.json().catch(() => null);
+    if (answer.status === 404 && path.startsWith("/cards/")) throw failure("CARD_UNAVAILABLE");
+    throw failure(body?.code, body?.error);
   }
   return answer;
 }
@@ -117,14 +145,58 @@ function setReach(problem) {
   byId("axr-off").hidden = !off;
   setOff(root);
 }
-function failed(failure) {
-  // A read or press can discover a withdrawal before the next live update. Refresh the list, never the press.
-  if (failure.code === "CARD_UNAVAILABLE") return readHome().catch((error) => {
-    if (error.code !== "CARD_UNAVAILABLE") failed(error);
+// A background read can affect reachability or refresh the list, but never report the result of a write.
+function readFailed(error) {
+  if (error.code === "CARD_UNAVAILABLE") return readHome().catch((next) => {
+    if (next.code !== "CARD_UNAVAILABLE") readFailed(next);
   });
-  if (failure.code === "NO_CHANNEL") setReach(CLOSED);
-  else if (failure.code === "NETWORK_READ") setReach(LOST);
-  else say(failure.message);
+  if (error.code === "NO_CHANNEL") setReach(CLOSED);
+  else if (error.code === "NETWORK_READ") setReach(LOST);
+  else if (!off) {
+    const line = byId("axr-reach");
+    line.textContent = ["SIGN_IN", "ACCESS"].includes(error.code) ? error.message : "Could not refresh this view.";
+    line.hidden = false;
+  }
+}
+
+async function cardRefusal(error, id, data, reply) {
+  const reason = error.message.startsWith("No open card ") ? { message: "That card closed." } : error;
+  try {
+    await readHome();
+  } catch (readError) {
+    readFailed(readError);
+    return reason;
+  }
+  // The server can distinguish a closed card from an unreleased one. Both disappear from the list.
+  if (error.code === "CARD_UNAVAILABLE") return reason;
+  const row = rowFor(id) ?? stage.aside.find((one) => one.id === id);
+  if (!row || openingOf(row.version) !== openingOf(data.version)) return { message: "That card closed." };
+
+  // A live update can redraw the same node while the press is in flight. Compare with the version we sent.
+  if (reply || data.aside !== undefined || !row.version || row.version === data.version) return reason;
+  if (view === "home" && id === shown && !inList() && current()?.dataset.axrVersion === row.version) {
+    const buttons = current().querySelectorAll(".actions [data-axr-act], .actions [data-axr-done]");
+    if ([...buttons].some((button) => !button.hidden && button.dataset.axrAct === data.action))
+      return { message: "This card changed. Check it and press again.", offer: row };
+  }
+  return { message: "That card changed. Review the updated choices." };
+}
+
+let lastResult = 0;
+async function submit(path, data, id, reply) {
+  try {
+    const answer = await post(path, data);
+    lastResult++;
+    return answer;
+  } catch (error) {
+    const result = ++lastResult;
+    if (error.code === "NO_CHANNEL") setReach(CLOSED);
+    const refused = id && ["REFUSED", "VALIDATION_ERROR", "CARD_UNAVAILABLE"].includes(error.code);
+    const { message, offer } = refused ? await cardRefusal(error, id, data, reply) : error;
+    const draft = refused && reply?.closest(".saved-draft");
+    if (draft) draft.querySelector("summary").prepend(`${message} Reply not sent. `);
+    else if (result === lastResult) say(message, false, offer);
+  }
 }
 
 /* ---------- capsules ---------- */
@@ -233,28 +305,28 @@ async function sendCapsule(capsule) {
   const named = chosen.length > 1 ? `${chosen[0].name} and ${chosen.length - 1} more` : chosen[0]?.name;
   // The Mac records a message of attachments alone without words, which the page draws as "Attachment".
   const pending = card ? null : optimisticTalk(text || named, text || "Attachment");
-  try {
-    if (card) {
-      await post(`/cards/${encodeURIComponent(card.dataset.axrId)}/reply`, { text, ...attachments, version: card.dataset.axrVersion });
+  if (card) {
+    const id = card.dataset.axrId;
+    const sent = await submit(`/cards/${encodeURIComponent(id)}/reply`, { text, ...attachments, version: card.dataset.axrVersion }, id, capsule);
+    if (sent) {
+      clearCapsule(capsule);
       say("Reply sent.", true);
-      readThread(card).catch(failed);
-    } else {
-      const visible = view === "home" && !inList() && byId("axr-stage").firstElementChild;
-      const context = visible && visible === current() && onStage(visible)
-        ? { card: shown, version: visible.dataset.axrVersion } : {};
-      await post("/say", { text, ...attachments, ...context });
+      readThread(card).catch(readFailed);
+    }
+  } else {
+    const visible = view === "home" && !inList() && byId("axr-stage").firstElementChild;
+    const context = visible && visible === current() && onStage(visible)
+      ? { card: shown, version: visible.dataset.axrVersion } : {};
+    if (await submit("/say", { text, ...attachments, ...context })) {
+      clearCapsule(capsule);
       say("");
       pending.accepted = true;
       if (pendingTalk.includes(pending)) renderTalk();
-      readTalk().catch(failed);
-    }
-    clearCapsule(capsule);
-  } catch (failure) {
-    if (pending) {
+      readTalk().catch(readFailed);
+    } else {
       pendingTalk = pendingTalk.filter((one) => one !== pending);
       renderTalk();
     }
-    failed(failure);
   }
   delete capsule.dataset.sending;
 }
@@ -672,7 +744,7 @@ async function show(id) {
   applyKey(card);
   updateControls(card);
   threadToFoot(card);
-  if (held) readThread(card).catch(failed);
+  if (held) readThread(card).catch(readFailed);
   for (const capsule of card.querySelectorAll(".capsule")) grow(capsule);
   setOff(card);
   readAhead(cardAfter(id));
@@ -681,7 +753,7 @@ async function show(id) {
 function pageBy(by) {
   const at = stage?.cards.findIndex((card) => card.id === shown) ?? -1;
   const next = at < 0 ? undefined : stage.cards[at + by];
-  if (next) show(next.id).catch(failed);
+  if (next) show(next.id).catch(readFailed);
 }
 
 function wireCardSwipes(holder) {
@@ -768,8 +840,8 @@ function openFromList(id, away) {
   listing = false;
   fromList = true;
   lit = id;
-  if (away) putAside(id, false).catch(failed);
-  else show(id).catch(failed);
+  if (away) putAside(id, false).catch(readFailed);
+  else show(id).catch(readFailed);
 }
 
 const ICON_PATHS = {
@@ -845,6 +917,7 @@ function drawPager(force = false) {
   const aside = stage?.aside.length ?? 0;
   const ahead = list.findIndex((card) => unread.has(card.id));
   const onList = inList();
+  if (reviewOffer && (onList || reviewOffer.id !== shown || reviewOffer.version !== versionIn(shown))) say("");
   const side = sideList() && view === "home";
   if (side) lit = shown;
   const state = JSON.stringify([stage, [...unread], shown, ahead, view, onList, side, fromList, lit, asideOpen]);
@@ -969,7 +1042,7 @@ function showPill(id) {
     listing = false;
     fromList = false;
     openTab("home");
-    show(id).catch(failed);
+    show(id).catch(readFailed);
   });
   root.append(pill);
 }
@@ -994,8 +1067,9 @@ async function press(card, button) {
   const path = `/cards/${encodeURIComponent(id)}`;
   try {
     const answer = done
-      ? await post(`${path}/done`, { version: card.dataset.axrVersion, text: words })
-      : await post(`${path}/act`, { action: button.dataset.axrAct, version: card.dataset.axrVersion, answers: pairs });
+      ? await submit(`${path}/done`, { version: card.dataset.axrVersion, text: words }, id)
+      : await submit(`${path}/act`, { action: button.dataset.axrAct, version: card.dataset.axrVersion, answers: pairs }, id);
+    if (!answer) return;
     say(answer.window ?? `Pressed: ${button.textContent}`, true);
     cards.delete(id);
     touched.delete(id);
@@ -1013,33 +1087,26 @@ async function press(card, button) {
       }
     }
     await readHome();
-  } catch (failure) {
-    // A changed offer needs a fresh reading, not an automatic second press.
-    if (failure.code === "REFUSED") {
-      await readHome().catch(failed);
-      if (onStage(card)) say("This card changed. Check it and press again.");
-    } else failed(failure);
+  } catch (error) {
+    readFailed(error);
+  } finally {
+    delete card.dataset.pressing;
   }
-  delete card.dataset.pressing;
 }
 
 async function doneFromList(id) {
   const row = rowFor(id);
   if (!row?.noteDone || off) return;
-  try {
-    await post(`/cards/${encodeURIComponent(id)}/done`, { version: row.version, text: "" });
-    say(`Pressed: ${row.noteDone}`, true);
-    await readHome();
-  } catch (failure) {
-    failed(failure);
-  }
+  if (!await submit(`/cards/${encodeURIComponent(id)}/done`, { version: row.version, text: "" }, id)) return;
+  say(`Pressed: ${row.noteDone}`, true);
+  await readHome().catch(readFailed);
 }
 
 async function putAside(id, aside) {
   const row = (aside ? stage?.cards : stage?.aside)?.find((one) => one.id === id);
   if (!row || off) return;
   try {
-    await post(`/cards/${encodeURIComponent(id)}/aside`, { aside, version: row.version });
+    if (!await submit(`/cards/${encodeURIComponent(id)}/aside`, { aside, version: row.version }, id)) return;
     if (aside && id === shown && rowFor(id)) {
       const at = stage.cards.findIndex((card) => card.id === id);
       const rest = stage.cards.filter((card) => card.id !== id);
@@ -1054,7 +1121,7 @@ async function putAside(id, aside) {
       drawPager(true);
     }
   } catch (failure) {
-    failed(failure);
+    readFailed(failure);
   }
 }
 
@@ -1132,7 +1199,7 @@ function applyTalk(html) {
     return false;
   });
   renderTalk();
-  if (sheet.open) readRounds().catch(failed);
+  if (sheet.open) readRounds().catch(readFailed);
 }
 
 async function readTalk() {
@@ -1210,7 +1277,7 @@ function cardsView() {
 }
 
 function drawConversation(keepPlace, toEnd = false) {
-  if (window.htmx) return readConversationHTML(Boolean(keepPlace), toEnd).catch(failed);
+  if (window.htmx) return readConversationHTML(Boolean(keepPlace), toEnd).catch(readFailed);
   const box = sheet.querySelector(".sheet-body");
   if (toEnd) scrollConversationToEnd = true;
   const fromEnd = box.scrollHeight - box.scrollTop;
@@ -1234,7 +1301,7 @@ async function earlier() {
     await readRounds({ at: oldest.at, id: oldest.id });
   } catch (failure) {
     line.remove();
-    failed(failure);
+    readFailed(failure);
   }
   reading = false;
 }
@@ -1250,7 +1317,7 @@ async function openConversation() {
     await readRounds(undefined, true);
   } catch (failure) {
     sheet.close();
-    failed(failure);
+    readFailed(failure);
   }
 }
 
@@ -1357,13 +1424,9 @@ async function readAdmin() {
 async function decideAdmin(button) {
   const buttons = document.querySelectorAll("[data-admin-id]");
   for (const one of buttons) one.disabled = true;
-  try {
-    await post(`/admin/requests/${button.dataset.adminId}/${button.dataset.admin}`, { digest: button.dataset.digest });
+  if (await submit(`/admin/requests/${button.dataset.adminId}/${button.dataset.admin}`, { digest: button.dataset.digest }))
     say(button.dataset.admin === "approve" ? "Approved. It runs now." : "Refused.", true);
-  } catch (failure) {
-    say(failure.message);
-  }
-  await readAdmin().catch(failed);
+  await readAdmin().catch(readFailed);
 }
 
 async function readUsage() {
@@ -1388,7 +1451,7 @@ function openTab(name, changeHistory = true) {
   if (name === "home") byId("axr-pill")?.remove();
   drawPager();
   say("");
-  (name === "admin" || name === "usage" || !railed() ? READ[name] : readActivity)?.(true)?.catch(failed);
+  (name === "admin" || name === "usage" || !railed() ? READ[name] : readActivity)?.(true)?.catch(readFailed);
 }
 
 /* ---------- resizable panels (desktop frame) ---------- */
@@ -1552,7 +1615,15 @@ if (root) {
   wirePanels();
   // The thread's pinned icon sits just under the sticky top bar, whose height changes with its notices.
   const bar = byId("axr-bar");
-  if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--bar-h", `${bar.offsetHeight}px`)).observe(bar);
+  if (window.ResizeObserver) {
+    const status = byId("axr-status");
+    const sizes = new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--bar-h", `${bar.offsetHeight}px`);
+      document.documentElement.style.setProperty("--status-h", `${status.offsetHeight}px`);
+    });
+    sizes.observe(bar);
+    sizes.observe(status);
+  }
   const fullscreen = byId("axr-fullscreen");
   const standalone = window.matchMedia && (matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches) || navigator.standalone;
   fullscreen.hidden = !document.fullscreenEnabled || standalone;
@@ -1573,11 +1644,11 @@ if (root) {
   drawPager();
   window.matchMedia?.("(min-width: 1280px)").addEventListener("change", () => {
     showViews();
-    if (railed()) readActivity(true).catch(failed);
+    if (railed()) readActivity(true).catch(readFailed);
     drawPager(true);
   });
   showViews();
-  if (railed()) readActivity(true).catch(failed);
+  if (railed()) readActivity(true).catch(readFailed);
   sheet.addEventListener("close", () => {
     sheet.classList.remove("dock");
     document.body.classList.remove("docked");
@@ -1586,7 +1657,7 @@ if (root) {
   if (docked() && stage) openConversation();
   wireCardSwipes(document.querySelector('[data-view="home"]'));
   if (!stage) setReach(CLOSED);
-  returnToPlace().catch(failed);
+  returnToPlace().catch(readFailed);
   window.addEventListener("popstate", () => openTab(["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname) ? location.pathname.slice(1) : "home", false));
   if (["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname)) openTab(location.pathname.slice(1), false);
   // The cursor left a body field: a revision it held back draws now.
@@ -1596,7 +1667,7 @@ if (root) {
       const card = current();
       if (card && typingInBody(card)) return;
       waitingOnField = false;
-      readHome().catch(failed);
+      readHome().catch(readFailed);
     });
   });
   root.addEventListener("input", (event) => {
@@ -1702,8 +1773,8 @@ if (root) {
       fromList = false;
       openTab("home");
       if (stage.aside.some((one) => one.id === data.openCard)) putAside(data.openCard, false);
-      else show(data.openCard).catch(failed);
-    } else if (data.task) openRecord(data.task).catch(failed);
+      else show(data.openCard).catch(readFailed);
+    } else if (data.task) openRecord(data.task).catch(readFailed);
     else if (capsule) {
       if (button.classList.contains("send")) sendCapsule(capsule);
       else if (button.classList.contains("attach")) capsule.querySelector('input[type="file"]').click();
@@ -1758,7 +1829,7 @@ if (root) {
   }
   // Native EventSource reconnects independently of the log DOM. Each new stream receives a fresh snapshot from the server.
   const events = new EventSource("/events");
-  const on = (name, read) => events.addEventListener(name, (event) => read(event).catch(failed));
+  const on = (name, read) => events.addEventListener(name, (event) => read(event).catch(readFailed));
   on("cards", readHome);
   on("thread", refreshThread);
   on("talk", async (event) => {
@@ -1778,9 +1849,9 @@ if (root) {
   events.addEventListener("closed", () => setReach(CLOSED));
   events.addEventListener("error", () => setReach(LOST));
   function catchUp() {
-    readHome().then(refreshThread).catch(failed);
-    readTalk().catch(failed);
-    refreshWork().catch(failed);
+    readHome().then(refreshThread).catch(readFailed);
+    readTalk().catch(readFailed);
+    refreshWork().catch(readFailed);
   }
   // Requests arrive without an event, so the count and the open list are read again every few seconds.
   setInterval(() => {
@@ -1792,5 +1863,5 @@ if (root) {
   window.addEventListener("offline", () => setReach(LOST));
   events.addEventListener("ping", () => { if (off && byId("axr-reach").textContent.startsWith(LOST)) catchUp(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) catchUp(); });
-  readTalk().catch(failed);
+  readTalk().catch(readFailed);
 }
