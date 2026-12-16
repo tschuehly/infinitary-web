@@ -50,7 +50,7 @@ Set both `lanCertificate` and `lanCertificateKey` to the server certificate and 
 
 ### Downloads
 
-Tap **Download** beside a file or image on a card to save it on the device running the browser. The browser may offer to open it. This does not press a card choice or save anything on the Mac. Open a task under **Tasks** for its current and past card files, and for evidence and files its reports name.
+On a phone, long-press a picture on a card to save it. For other files, tap **Download** beside the filename. The browser may offer to open the file. This does not press a card choice or save anything on the Mac. Open a task under **Tasks** for its current and past card files, and for evidence and files its reports name.
 
 Downloads require the same sign-in as the page. Each tap rechecks the card or task. The web address identifies the item, never a disk path. Infinitary supplies card attachments in pieces. For local reports the Mac service uses only the task's named `evidence/<filename>` files (also plain filenames in an `Evidence:` list), verified report handoffs and recorded validation evidence. It does not browse folders or follow links. Once the app removes a copy, it is no longer available.
 

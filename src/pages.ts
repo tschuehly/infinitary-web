@@ -165,6 +165,8 @@ export function cardFragment(card: Card, taskKey: string | undefined, replies: R
   const kind = kindOf(card)[0]!.toUpperCase() + kindOf(card).slice(1);
   const meta = card.meta === "firstmate" ? "first mate" : (card.meta ?? "");
   const files = cardDownloads(card);
+  const pictured = new Set(files.filter((file) => file.kind === "image").map((image) => image.digest));
+  const attachments = files.filter((file) => file.kind === "file" && !pictured.has(file.digest));
   const owner = `card/${encodeURIComponent(card.id)}`;
   const notes = [
     isLivePreview(card.body) ? "Live preview: open it in Infinitary." : "",
@@ -188,7 +190,7 @@ ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
 </header>
 <h1>${escape(card.title)}</h1>
 ${notes.map((note) => `<p class="note">${note}</p>`).join("")}
-<form class="body" autocomplete="off" hx-ignore>${downloads(owner, files.filter((file) => file.kind === "file"))}${cleanBody(card.body)}${downloads(owner, files.filter((file) => file.kind === "image"))}</form>
+<form class="body" autocomplete="off" hx-ignore>${downloads(owner, attachments)}${cleanBody(card.body)}</form>
 ${steps(card)}
 ${cue}
 </div>
