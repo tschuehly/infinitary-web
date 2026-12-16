@@ -83,10 +83,11 @@ const infinitary = axi(command);
 // Said once at start so the log names a mismatch; every later call checks again.
 infinitary.supported().catch((failure: Error) => log(failure.message));
 
+const userData = join(homedir(), "Library", "Application Support", "infinitary");
 const { app } = createApp({
   axi: infinitary,
-  taskRoot: join(homedir(), "Library", "Application Support", "infinitary", "crewmates"),
-  doorFolder: join(homedir(), "Library", "Application Support", "Infinitary", "local-door"),
+  taskRoot: join(userData, "crewmates"),
+  doorFolder: join(userData, "local-door"),
   lanKey,
   log,
   admin: adminService(adminAddress),

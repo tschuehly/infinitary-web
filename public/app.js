@@ -667,13 +667,40 @@ function keepDraft(card, keepPicks) {
 
 const secretInputs = (card) => [...card.querySelectorAll("input[data-axr-secret]")];
 const hasSecrets = (card) => secretInputs(card).some((field) => field.value);
-function clearSecrets(card) {
-  for (const field of secretInputs(card)) field.value = "";
+// Like Infinitary's SecretField, give each CR and LF one masked position. A native password paste drops both.
+const multiline = new WeakMap();
+const secretValue = (field) => multiline.get(field)?.value ?? field.value;
+function holdSecret(field, value) {
+  if (/[\r\n]/.test(value)) multiline.set(field, { value });
+  else multiline.delete(field);
+}
+function pasteSecret(event) {
+  event.preventDefault();
+  const field = event.target;
+  const text = event.clipboardData?.getData("text/plain");
+  if (!text || field.readOnly || field.disabled) return;
+  const old = secretValue(field);
+  holdSecret(field, old.slice(0, field.selectionStart) + text + old.slice(field.selectionEnd));
+  field.setRangeText(text.replace(/[\r\n]/g, " "), field.selectionStart, field.selectionEnd, "end");
+}
+function editSecret(field) {
+  const old = multiline.get(field);
+  if (!old) return;
+  // Replay only the changed range. An autofill with no beforeinput replaces the entire value.
+  if (old.start === undefined) return multiline.delete(field);
+  const after = field.selectionStart;
+  const from = Math.min(old.start, after);
+  const end = old.value.length - (field.value.length - after);
+  holdSecret(field, old.value.slice(0, from) + field.value.slice(from, after) + old.value.slice(end));
+}
+function clearSecret(field) {
+  multiline.delete(field);
+  field.value = "";
 }
 
 function retire(id) {
   const card = cards.get(id);
-  clearSecrets(card);
+  secretInputs(card).forEach(clearSecret);
   card.remove();
   keepDraft(card, true);
   cards.delete(id);
@@ -784,7 +811,7 @@ function redraw(card, fresh) {
   const body = face.querySelector(".body");
   body.before(...freshFace.querySelectorAll(":scope > .note"));
   // A new pass can ask for fewer secrets or a different version. Only refusal words survive it.
-  clearSecrets(card);
+  secretInputs(card).forEach(clearSecret);
   face.querySelector(":scope > [data-axr-secrets]")?.remove();
   face.querySelector(":scope > .steps")?.remove();
   const freshBody = freshFace.querySelector(".body");
@@ -1289,7 +1316,7 @@ async function saveSecrets(card, button) {
   const result = await post(`/cards/${encodeURIComponent(card.dataset.axrId)}/keep`, {
     pass: button.dataset.axrKeep,
     version: card.dataset.axrVersion,
-    values: fields.map((field) => ({ field: field.dataset.axrSecret, value: field.value })),
+    values: fields.map((field) => ({ field: field.dataset.axrSecret, value: secretValue(field) })),
   }).catch((error) => ({ kept: false, words: error.message }));
   for (const field of fields) field.readOnly = false;
   if (!result.kept) {
@@ -1298,7 +1325,7 @@ async function saveSecrets(card, button) {
     void readHome().catch(readFailed);
     return;
   }
-  for (const field of fields) field.value = "";
+  fields.forEach(clearSecret);
   say(fields.length === 1 ? "Secret saved" : "Secrets saved", true);
   await readHome();
 }
@@ -1332,7 +1359,7 @@ async function press(card, button) {
       : await submit(`${path}/act`, { action: button.dataset.axrAct, version: card.dataset.axrVersion, answers: pairs, ...settings }, id);
     if (!answer) return;
     say(answer.window ?? `Pressed: ${button.textContent}`, true);
-    clearSecrets(card);
+    secretInputs(card).forEach(clearSecret);
     cards.delete(id);
     touched.delete(id);
     // The list read below only confirms the move; the person already sees the next card.
@@ -1933,8 +1960,16 @@ if (root) {
       readHome().catch(readFailed);
     });
   });
+  root.addEventListener("beforeinput", (event) => {
+    const field = event.target;
+    if (!field.matches("[data-axr-secret]")) return;
+    // Native undo and drag-and-drop only know the single-line representation.
+    if (["historyUndo", "historyRedo", "insertFromDrop"].includes(event.inputType)) return event.preventDefault();
+    const old = multiline.get(field);
+    if (old) old.start = field.selectionStart;
+  });
   root.addEventListener("input", (event) => {
-    if (event.target.matches("[data-axr-secret]")) return;
+    if (event.target.matches("[data-axr-secret]")) return editSecret(event.target);
     const capsule = event.target.closest(".capsule");
     if (capsule && event.target.type === "file") return;
     if (capsule) return grow(capsule);
@@ -1963,6 +1998,7 @@ if (root) {
 
   // Pasted pictures arrive as clipboard files, never through the file input; pasted words are left to the field.
   root.addEventListener("paste", (event) => {
+    if (event.target.matches?.("[data-axr-secret]")) return pasteSecret(event);
     const capsule = event.target.closest?.(".capsule");
     const files = [...(event.clipboardData?.files ?? [])];
     if (!capsule || !files.length) return;

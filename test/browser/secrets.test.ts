@@ -68,11 +68,23 @@ test("Save bypasses the frame, a refusal renews the fields and Enter advances th
       world.write({ cards: [] });
       return { t: "result", id, ok: true, value: { kept: true } };
     };
-    const kept = [value(), value()];
+    // A replacement must keep pasted key lines, including a final newline, through a later edit.
+    const line = value();
+    const kept = [value(), `${line}\r\nR\n${line}\n`];
     await fields.first().fill(kept[0]);
     await fields.first().press("Enter");
     assert.equal(await fields.last().evaluate((field) => field === document.activeElement), true);
-    await fields.last().fill(kept[1]);
+    await fields.last().evaluate((field, line) => {
+      if (!(field instanceof HTMLInputElement)) throw new Error("No replacement field");
+      const clipboardData = new DataTransfer();
+      const text = `${line}\r\nX\n${line}\n`;
+      clipboardData.setData("text/plain", text);
+      // A dispatched paste does not perform the browser's default insertion.
+      if (field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })))
+        document.execCommand("insertText", false, text);
+      field.setSelectionRange(line.length + 2, line.length + 3);
+    }, line);
+    await page.keyboard.insertText("R");
     const controls = await fields.elementHandles();
     await fields.last().press("Enter");
     await page.locator("#axr-empty").waitFor();
