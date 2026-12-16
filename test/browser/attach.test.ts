@@ -27,6 +27,8 @@ test("at a phone's width a PDF is attached, shown by name, and sent to the first
       await page.addInitScript(() => Object.assign(window, { EventSource: class { addEventListener() {} } }));
       await page.goto(`https://127.0.0.1:${(server.address() as AddressInfo).port}/`);
       await page.locator("#axr-talk-rounds .talk-round").first().waitFor({ state: "attached" });
+      await page.locator("#axr-talk-open").click();
+      await page.locator("#axr-sheet .round-block").first().waitFor();
       const picking = page.waitForEvent("filechooser");
       await page.locator("#axr-message").getByRole("button", { name: "Attach photos or files" }).click();
       const picker = await picking;
@@ -40,7 +42,7 @@ test("at a phone's width a PDF is attached, shown by name, and sent to the first
       const read = page.waitForResponse("**/talk/fragment");
       await page.locator("#axr-message .send").click();
       await chip.waitFor({ state: "detached" });
-      const [message] = inputs();
+      const message = inputs().find((one) => one.channel === "inf:converse");
       assert.equal(message!.channel, "inf:converse");
       assert.deepEqual((message!.values[0] as { attachedFiles: unknown }).attachedFiles, [
         { name: "report.pdf", data: readFileSync(pdf).toString("base64") },

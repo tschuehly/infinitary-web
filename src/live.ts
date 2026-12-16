@@ -3,8 +3,10 @@ import { setTimeout as pause } from "node:timers/promises";
 import type { Axi, Watched } from "./axi.ts";
 
 /** What a page should read again: its cards, the conversation, or tasks and Activity. */
-export type LiveEvent = "cards" | "thread" | "talk" | "work" | "closed";
-const SYNC: LiveEvent[] = ["cards", "thread", "talk", "work"];
+export type LiveEvent = "cards" | "thread" | "talk" | "work" | "closed" | "sync"
+  | { event: "live"; taskId: string; type: string }
+  | { event: "emote"; emote: string };
+const SYNC: LiveEvent[] = ["cards", "thread", "talk", "work", "sync"];
 
 type Changes = NonNullable<Watched["changes"]>;
 
@@ -14,13 +16,29 @@ const WORK = /"type":"(task_[a-z_]+|firstmate_note)"/;
 
 function eventsOf(changes: Changes): LiveEvent[] {
   const events = new Set<LiveEvent>();
+  const deltas = new Set<string>();
   for (const { channel, summary = "" } of changes) {
     if (channel === "inf:cards:thread") events.add("thread");
     // The board alone: no task event comes with it, yet Tasks, a record and a card head's key read it.
     else if (channel === "inf:tasks" || channel === "inf:tasks:delta") events.add("work");
     else if (channel === "inf:cards") events.add("cards");
     else if (TALK.test(summary)) events.add("talk");
-    else if (WORK.test(summary)) events.add("work");
+    else if (channel === "inf:event") {
+      if (WORK.test(summary)) events.add("work");
+      // Watch truncates summaries. Only use the typed prefix as an invalidation, never forward
+      // the summary itself: it can contain tool arguments, thinking or private transcript text.
+      const task = /^\{"type":"(assistant_delta|tool_start|tool_end|turn_end|turn_failed|task_started|task_finished|task_event)","taskId":"([\w.:-]{1,64})"/.exec(summary);
+      if (task) {
+        const type = task[1]!, taskId = task[2]!;
+        if (type === "assistant_delta") {
+          if (deltas.has(taskId)) continue;
+          deltas.add(taskId);
+        } else deltas.delete(taskId);
+        events.add({ event: "live", type, taskId });
+      }
+      const emote = /^\{"type":"firstmate_emote","emote":"(greet|celebrate|confused|fidget|nod|salute|tick)"/.exec(summary);
+      if (emote) events.add({ event: "emote", emote: emote[1] === "fidget" ? "roll" : emote[1]! });
+    }
   }
   return [...events];
 }

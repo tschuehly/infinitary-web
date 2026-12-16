@@ -7,7 +7,7 @@ import { routePath } from "hono/route";
 import { streamSSE } from "hono/streaming";
 import type { Decision } from "./access.ts";
 import { type Admin, signedInAt } from "./admin.ts";
-import { type Axi, AxiFailure, type Card, type CardAnswer, isId, versionOf } from "./axi.ts";
+import { type Axi, AxiFailure, type Board, type Card, type CardAnswer, isId, versionOf } from "./axi.ts";
 import { carriesMedia, FRAME_FILES, FRAME_POLICY, frameDocument, isFramed, MEDIA_NAME } from "./frame.ts";
 import { activityFragment, adminFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment, usageFragment } from "./pages.ts";
 import { type Attached, attached } from "./attachments.ts";
@@ -15,7 +15,7 @@ import { cardDownloads, download, downloadId, taskDownloads } from "./downloads.
 import { commandReason, type FailureEnv, logFailures } from "./failure-log.ts";
 import { keepSecrets } from "./door.ts";
 import { isKeep, keepInput } from "./secrets.ts";
-import { liveFeed } from "./live.ts";
+import { liveFeed, type LiveEvent } from "./live.ts";
 import { withMemory } from "./memory.ts";
 
 const SESSION = "__Host-axr";
@@ -90,14 +90,14 @@ const file = (name: string) => {
 };
 const asset = (name: string) => file(name).toString("utf8");
 const STYLES = ["vendor/tokens.css", "vendor/fonts.css", "vendor/card.css", "app.css"];
-for (const name of [...STYLES, "theme.js", "lanes.js", "app.js"]) file(name);
+for (const name of [...STYLES, "theme.js", "lanes.js", "mate.js", "app.js"]) file(name);
 /**
  * Names the page code this process serves: the public files and the server's own source, which draws the
  * fragments. A page that was drawn by another code reloads itself when idle (see `public/app.js`).
  */
 function codeOf(): string {
   const hash = createHash("sha256");
-  for (const name of [...STYLES, "theme.js", "lanes.js", "app.js", ...FRAME_FILES]) hash.update(file(name));
+  for (const name of [...STYLES, "theme.js", "lanes.js", "mate.js", "app.js", ...FRAME_FILES]) hash.update(file(name));
   const source = new URL("./", import.meta.url);
   for (const name of readdirSync(source).filter((one) => one.endsWith(".ts")).sort())
     hash.update(readFileSync(new URL(name, source)));
@@ -115,7 +115,8 @@ const FONTS = new Set(
  * first, so a new card goes last and a revision, which keeps its creation time, keeps its
  * place. Put-aside cards wait apart, newest first, as the Mac's list folds them.
  */
-function stage(cards: Card[], keys: Map<string, string> = new Map()) {
+function stage(cards: Card[], board?: Board) {
+  const tasks = new Map(board?.tasks.map((task) => [task.id, task]));
   const stacked = cards.toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0));
   // The list draws a row from these alone, so no card body is read for it.
   const row = (card: Card) => ({
@@ -125,13 +126,26 @@ function stage(cards: Card[], keys: Map<string, string> = new Map()) {
     at: card.createdAt ?? 0,
     kind: kindOf(card),
     ...(card.noteDone && !card.actions.length ? { noteDone: card.noteDone.label } : {}),
-    ...(card.taskId && keys.has(card.taskId) ? { taskKey: keys.get(card.taskId) } : {}),
+    ...(card.taskId && tasks.has(card.taskId) ? { taskKey: tasks.get(card.taskId)!.key } : {}),
+    ...workOf(card, card.taskId && tasks.get(card.taskId)?.activity),
+    ...(card.awaiting === "answer" ? { waitingAnswer: true } : {}),
+    ...(card.currentUpdateId ? { updateId: card.currentUpdateId, seen: card.currentUpdateSeen === true } : {}),
     ...(card.holdsPlace ? { holdsPlace: true } : {}),
   });
   return {
+    merged: board?.tasks.filter((task) => task.closedReason === "merged" || task.closedReason === "landed").map((task) => task.id),
+    crew: board?.tasks.filter((task) => task.activity === "running").length,
     cards: stacked.filter((card) => !card.minimized).map(row),
     aside: cards.filter((card) => card.minimized).toSorted((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)).map(row),
   };
+}
+
+function workOf(card: Card, activity?: string | null) {
+  if (card.ended || card.replies === false) return {};
+  if (card.author === "firstmate" || card.answeredBy === "firstmate") return { mate: true };
+  if ((card.author === "crewmate" || card.answeredBy === "crewmate") && card.taskId &&
+      (activity === "starting" || activity === "running")) return { working: activity, taskId: card.taskId };
+  return {};
 }
 
 export type Options = {
@@ -265,7 +279,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
   app.get("/app.css", (c) =>
     c.body([...STYLES, "body.css"].map(asset).join("\n"), 200, { "Content-Type": "text/css; charset=utf-8" }),
   );
-  for (const name of ["theme.js", "lanes.js", "app.js"])
+  for (const name of ["theme.js", "lanes.js", "mate.js", "app.js"])
     app.get(`/${name}`, (c) => c.body(asset(name), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/fonts/:name", (c) => {
     const name = c.req.param("name");
@@ -311,8 +325,6 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
     return card;
   }
 
-  const taskKeys = async () => new Map((await axi.board()).tasks.map((task) => [task.id, task.key]));
-
   async function home(c: Context, wanted?: string) {
     let cards: Card[];
     try {
@@ -323,7 +335,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
       return send(c, "Home", homePage(undefined, ""), 502);
     }
     if (wanted !== undefined && !cards.some((card) => card.id === wanted)) return c.redirect("/");
-    const now = stage(cards, await taskKeys());
+    const now = stage(cards, await axi.board());
     const first = wanted ?? now.cards[0]?.id;
     const card = cards.find((one) => one.id === first);
     return send(c, card?.title ?? "Home", homePage(now, card ? await drawn(card) : ""));
@@ -331,14 +343,41 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
 
   app.get("/", (c) => home(c));
   app.get("/cards/:id", (c) => home(c, c.req.param("id")));
-  app.get("/home", async (c) => c.json(stage(await availableCards(), await taskKeys())));
+  app.get("/home", async (c) => c.json(stage(await availableCards(), await axi.board())));
   app.get("/cards/:id/fragment", async (c) => {
     const card = await find(c.req.param("id"));
     return card ? c.html(await drawn(card)) : c.json({ code: "CARD_UNAVAILABLE" }, 404);
   });
   app.get("/cards/:id/thread", async (c) => {
     const card = await find(c.req.param("id"));
-    return card ? c.html(threadFragment(await axi.thread(card.id))) : c.json({ code: "CARD_UNAVAILABLE" }, 404);
+    return card ? c.html(threadFragment(await axi.thread(card.id), card.currentUpdateId)) : c.json({ code: "CARD_UNAVAILABLE" }, 404);
+  });
+
+  app.get("/cards/:id/live", async (c) => {
+    const card = await find(c.req.param("id"));
+    if (!card || card.minimized || !card.taskId || versionOf(card) !== c.req.query("version")) return c.json(null);
+    const task = (await axi.board()).tasks.find((one) => one.id === card.taskId);
+    if (!task || workOf(card, task.activity).working !== "running") return c.json(null);
+    // The board names activity, not the current step. Read the latter only on entry or a step change.
+    const [live, detail] = await Promise.all([
+      axi.live(task.id), c.req.query("step") === "1" ? axi.taskDetail(task.id).catch(() => undefined) : undefined,
+    ]);
+    const since = live.since;
+    if (live.taskId !== task.id || since === null) return c.json(null);
+    const progress = detail?.events.findLast((event) => event.kind === "progress" && (event.at ?? 0) >= since);
+    const step = detail?.plan?.items.find((item) => item.state === "current")?.label ?? progress?.text;
+    return c.json({ taskId: task.id, text: live.text, step });
+  });
+  app.post("/cards/:id/seen", async (c) => {
+    const id = c.req.param("id");
+    const { version, updateId } = await c.req.json<{ version: unknown; updateId: unknown }>();
+    if (!isId(id) || !isVersion(version) || typeof updateId !== "string" || !updateId || updateId.length > 64)
+      return c.json({ error: "Invalid card update." }, 400);
+    const card = (await availableCards(true)).find((one) => one.id === id);
+    if (!card?.lifecycleId || card.minimized || versionOf(card) !== version || card.currentUpdateId !== updateId)
+      return c.json({ error: "That update is no longer on the card." }, 409);
+    if (!card.currentUpdateSeen) await axi.seen(id, card.lifecycleId, updateId);
+    return c.json({});
   });
 
   let talkDrawing: Promise<string> | undefined;
@@ -648,7 +687,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
     if (count(sent) && text.trim().length > REPLY_CHARS)
       return c.json({ error: "A reply with attachments takes 4,000 characters.", code: "BAD_REPLY" }, 400);
     const card = await destination(id, version, "reply");
-    if (card?.replies === false) throw unavailable("Replies are not available on that card.");
+    if (card?.replies === false || card?.ended) throw unavailable("Replies are not available on that card.");
     if (count(sent)) await axi.replyWithAttached(id, text.trim(), sent);
     else await axi.reply(id, text.trim());
     return c.json({});
@@ -699,8 +738,9 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
       }
       // First, so a page that outlived a restart learns the new key and code before anything else.
       await stream.writeSSE({ event: "page", data: JSON.stringify({ token, code }) });
-      const write = (event: string) => {
-        if (event === "talk") void sendTalk();
+      const write = (event: LiveEvent | "ping") => {
+        if (typeof event === "object") void stream.writeSSE({ event: event.event, data: JSON.stringify(event) });
+        else if (event === "talk") void sendTalk();
         else void stream.writeSSE({ event, data: "" });
       };
       const unsubscribe = live.subscribe(write);

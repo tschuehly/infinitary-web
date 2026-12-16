@@ -23,6 +23,10 @@ test("on a phone the message field has the width beside one button column and st
   });
   const page = await browser.newPage({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
   await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+  // The phone deck keeps the composer in Talk, immediately after the conversation.
+  assert.equal(await page.locator("#axr-message").isVisible(), false);
+  await page.locator("#axr-talk-open").tap();
+  await page.locator("#axr-sheet .round-block").first().waitFor();
   const field = page.locator("#axr-message textarea");
   const box = async (selector: string) => (await page.locator(`#axr-message ${selector}`).boundingBox())!;
 

@@ -28,7 +28,8 @@ export type TaskDetail = {
   id: string;
   key: string;
   cards: { id: string; files?: CardFile[]; pictures?: { src: string; sha256?: string }[] }[];
-  events: { kind: string; actor: string; text: string }[];
+  events: { kind: string; actor: string; text: string; at?: number }[];
+  plan?: { items: { label: string; state: string }[]; at: number } | null;
   liveValidation?: { rows: { evidence: { id: string; file: string; digest: string; bytes: number }[] }[] };
 };
 
@@ -53,7 +54,10 @@ export type Card = {
   /** How wide the Mac draws the card; absent means wide. */
   width?: "regular" | "wide" | "full";
   noteDone?: { label: string };
-  ended?: unknown;
+  ended?: { line: string };
+  answeredBy?: string;
+  currentUpdateId?: string;
+  currentUpdateSeen?: boolean;
   offerId?: string;
   lifecycleId?: string;
   replies?: boolean;
@@ -67,7 +71,7 @@ export type Reply = { who: string; at: string; text: string };
 
 export type Board = {
   projects: { id: string; key: string; name: string }[];
-  tasks: { id: string; key: string }[];
+  tasks: { id: string; key: string; activity?: string | null; closedReason?: string | null }[];
 };
 
 /** The part of `inf:quota:snapshot` the page draws. The account's email (`accountLabel`, `account`) is left out on purpose. */
@@ -240,6 +244,12 @@ export function axi(command: string) {
     },
     board(): Promise<Board> {
       return api("inf:tasks:board");
+    },
+    live(taskId: string): Promise<{ taskId: string; text: string; since: number | null }> {
+      return api("inf:tasks:crewmate:live", taskId);
+    },
+    seen(id: string, lifecycleId: string, updateId: string): Promise<unknown> {
+      return send("inf:cards:seen-update", [id, lifecycleId, updateId]);
     },
     quota(): Promise<Quota> {
       return api("inf:quota:snapshot");
