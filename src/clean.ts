@@ -126,9 +126,34 @@ function players(html: string, card: string): string {
   return body.innerHTML;
 }
 
+/** Only a single, plain header row maps unambiguously to labels. Leave merged cells and interactive headers as tables. */
+export function labelTables(html: string): string {
+  if (!/<table\b/i.test(html)) return html;
+  const template = window.document.createElement("template");
+  template.innerHTML = html;
+  for (const table of template.content.querySelectorAll("table")) {
+    const [head, ...rows] = table.rows;
+    if (!head || !rows.length || head.cells.length < 2 || (table.tHead && table.tHead.rows.length !== 1)) continue;
+    const labels = [...head.cells].map((cell) => cell.textContent.trim());
+    // Trade-off tables can start with an empty corner instead of a heading over the option name.
+    if (!table.tHead && [...head.cells].some((cell, i) => cell.tagName !== "TH" && (i !== 0 || labels[i] !== ""))) continue;
+    if (head.querySelector("a, button, input, select, textarea, details, img, svg, script, style")) continue;
+    if (rows.some((row) => row.cells.length !== labels.length) || table.querySelector("[colspan], [rowspan]")) continue;
+    // Do not multiply a body-sized heading by the number of rows in the response.
+    if (labels.some((label) => label.length > 256)) continue;
+    table.setAttribute("data-mobile-rows", "");
+    head.setAttribute("data-mobile-head", "");
+    for (const row of rows) for (const cell of row.cells) {
+      const label = labels[cell.cellIndex];
+      if (label) cell.setAttribute("data-mobile-label", label);
+    }
+  }
+  return template.innerHTML;
+}
+
 /** `card` names the card whose own recordings the body may play; without one they keep their posters. */
 export function cleanBody(html: string, card?: string): string {
-  const clean = purify.sanitize(inlineDrawingStyles(html), {
+  const clean = purify.sanitize(inlineDrawingStyles(labelTables(html)), {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     // Card drawings flow their long labels through foreignObject.
     ADD_TAGS: ["foreignobject"],

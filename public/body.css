@@ -1,0 +1,24 @@
+/* Both plain cards and the sealed frame use these rules. */
+@media (width < 720px) {
+  /* Leave 8px for text, including the extra pixel inside a frame. */
+  .face > .body { margin-inline: -7px; }
+  .face > .body.framed { margin-inline: -8px; }
+  /* Let a prototype's fixed-width panels shrink, but respect its own sizing and scroll any remaining overflow. */
+  :where(.body figure, .body figure div) { max-width: 100%; }
+  .body figure { overflow-x: auto; }
+
+  .body table[data-mobile-rows] {
+    display: block; overflow-wrap: anywhere;
+    > colgroup, > * > [data-mobile-head] { display: none; }
+    > :is(caption, thead, tbody, tfoot) { display: block; }
+    > * > tr:not([data-mobile-head]) {
+      display: block; padding: var(--space-3); border: 1px solid var(--line-1); border-radius: var(--radius-m);
+      &:not(:last-child) { margin-bottom: var(--space-2); }
+      > :is(th, td) { display: block; width: auto; border: 0; padding: 0; }
+      > :is(th, td) + :is(th, td) { margin-top: var(--space-2); }
+      > [data-mobile-label]::before {
+        content: attr(data-mobile-label); display: block; color: var(--fg-1); font: 500 var(--text-sm)/1.4 var(--font-ui);
+      }
+    }
+  }
+}

@@ -6,6 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
+import { labelTables } from "./clean.ts";
 
 const { window } = new JSDOM("");
 
@@ -75,10 +76,10 @@ const file = (name: string) => readFileSync(new URL(`../public/${name}`, import.
 const faces = file("vendor/fonts.css").replace(/url\(\/fonts\/([a-z-]+\.woff2)\)/g, (_, name: string) =>
   `url(data:font/woff2;base64,${readFileSync(new URL(`../public/fonts/${name}`, import.meta.url)).toString("base64")})`);
 /** The Mac's card styles, then the page's phone sizes (public/app.css), so a framed body reads as the rest. */
-const STYLES = `${file("vendor/tokens.css")}\n${faces}\n${file("vendor/card.css")}\n${file("frame.css")}`;
+const STYLES = `${file("vendor/tokens.css")}\n${faces}\n${file("vendor/card.css")}\n${file("frame.css")}\n${file("body.css")}`;
 const BRIDGE = file("frame.js");
 /** What names the frame's code, so a page drawn by other code reloads (see codeOf in src/app.ts). */
-export const FRAME_FILES = ["frame.css", "frame.js"];
+export const FRAME_FILES = ["frame.css", "frame.js", "body.css"];
 
 const ATTRIBUTE = (value: string) => value.replace(/[&<>"']/g, (one) => `&#${one.charCodeAt(0)};`);
 
@@ -87,7 +88,7 @@ export async function frameDocument(
   look: { theme: "dark" | "light"; compact: boolean },
   read: (kind: "images" | "typefaces", name: string) => Promise<Asset>,
 ): Promise<string> {
-  const body = await inlineAssets(withoutLoaders(html), read);
+  const body = await inlineAssets(withoutLoaders(labelTables(html)), read);
   // The bridge runs first, before any of the card's own scripts, so its inf is the one they find.
   return `<!doctype html>
 <html lang="en" data-theme="${ATTRIBUTE(look.theme)}"${look.compact ? " data-compact" : ""}>

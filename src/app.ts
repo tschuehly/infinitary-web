@@ -263,7 +263,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
   app.get("/hx-sse.js", (c) => c.body(readFileSync(new URL("../node_modules/htmx.org/dist/ext/hx-sse.min.js", import.meta.url)), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
 
   app.get("/app.css", (c) =>
-    c.body(STYLES.map(asset).join("\n"), 200, { "Content-Type": "text/css; charset=utf-8" }),
+    c.body([...STYLES, "body.css"].map(asset).join("\n"), 200, { "Content-Type": "text/css; charset=utf-8" }),
   );
   for (const name of ["theme.js", "lanes.js", "app.js"])
     app.get(`/${name}`, (c) => c.body(asset(name), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
