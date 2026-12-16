@@ -31,7 +31,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - Admin lists the programs the Mac's admin approval service holds for approval (command, folder, reason, task, age), with a count on its tab that refreshes every 10 seconds. Where a request carries an `approveUrl`, the tab only links to that page and offers no Approve or Refuse. Without one, and only on the Cloudflare address, Approve and Refuse send the page's own Access token and the digest of the command shown to the service, which checks the token itself and refuses one older than 2 minutes; the tab disables them after 90 seconds and offers a fresh sign-in. The token is passed on once, never kept or logged. Over the tailnet or the local network the tab is read-only.
 - Tasks and Activity are read-only. Activity lists the newest line at the bottom, opens scrolled there and stays there as lines arrive.
 - With Infinitary closed or the Mac out of reach, changes are off.
-- It follows the device's dark or light setting.
+- It follows the device's dark or light setting until you press the half-moon button in the top bar; that choice is kept in the browser on that device.
 
 Live previews, card files, browser handoffs and a merge's checks show only in Infinitary.
 Starting or steering tasks, Settings, Panels and notifications are not here.
