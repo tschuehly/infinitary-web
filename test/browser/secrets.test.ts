@@ -107,10 +107,20 @@ test("only a host keep offers fields, and Don’t save sends no secret as an ans
     await page.goto(url);
     const entered = value();
     await fields.fill(entered);
-    await page.getByRole("button", { name: "Save secret" }).tap();
-    await page.locator(".actions [role=alert]").filter({ hasText: "closed on the Mac" }).waitFor();
-    page.once("dialog", (question) => question.accept());
-    await page.getByRole("button", { name: "Don’t save" }).tap();
+    // A refusal is actionable immediately, even before the list refresh returns from the Mac.
+    const refresh = Promise.withResolvers<void>();
+    await page.route("**/home", async (route) => {
+      await refresh.promise;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await page.getByRole("button", { name: "Save secret" }).tap();
+      await page.locator(".actions [role=alert]").filter({ hasText: "closed on the Mac" }).waitFor();
+      page.once("dialog", (question) => question.accept());
+      await page.getByRole("button", { name: "Don’t save" }).tap();
+    } finally {
+      refresh.resolve();
+    }
     await page.locator("#axr-empty").waitFor();
     assert.equal(await page.locator(".saved-draft").count(), 0);
     assert.equal(JSON.stringify([world.sent(), world.inputs(), world.logged]).includes(entered), false);

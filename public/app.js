@@ -1286,21 +1286,20 @@ async function saveSecrets(card, button) {
     return;
   }
   for (const field of fields) field.readOnly = true;
-  try {
-    const result = await post(`/cards/${encodeURIComponent(card.dataset.axrId)}/keep`, {
-      pass: button.dataset.axrKeep,
-      version: card.dataset.axrVersion,
-      values: fields.map((field) => ({ field: field.dataset.axrSecret, value: field.value })),
-    });
-    if (result.kept) {
-      for (const field of fields) field.value = "";
-      say(fields.length === 1 ? "Secret saved" : "Secrets saved", true);
-    } else refuse(result.words || "Could not save to Secrets on the Mac.");
-  } catch (error) {
-    refuse(error.message);
-  } finally {
-    for (const field of fields) field.readOnly = false;
+  const result = await post(`/cards/${encodeURIComponent(card.dataset.axrId)}/keep`, {
+    pass: button.dataset.axrKeep,
+    version: card.dataset.axrVersion,
+    values: fields.map((field) => ({ field: field.dataset.axrSecret, value: field.value })),
+  }).catch((error) => ({ kept: false, words: error.message }));
+  for (const field of fields) field.readOnly = false;
+  if (!result.kept) {
+    refuse(result.words || "Could not save to Secrets on the Mac.");
+    // Release the press guard as soon as the refusal shows. A slow refresh must not swallow Don’t save.
+    void readHome().catch(readFailed);
+    return;
   }
+  for (const field of fields) field.value = "";
+  say(fields.length === 1 ? "Secret saved" : "Secrets saved", true);
   await readHome();
 }
 
