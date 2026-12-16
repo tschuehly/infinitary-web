@@ -14,7 +14,7 @@ const spilled = readFileSync(new URL("../fixtures/spilled-drawing.html", import.
 // User report: "The layout still has a lof empty space, can we make it closer to infinitary on mac?"
 // Approved plan: from 1,280px one 52px bar, a left rail of max(300px, 20vw) holding the card list over
 // Activity, a card that fills the room up to 1,040px with its buttons always in view, and the
-// Conversation as a right rail from 1,600px. Below 1,280px the Mac's card widths stay as they were.
+// Conversation as a right rail from 1,600px. Between 720px and 1,280px the Mac's card widths stay as they were.
 test("a desktop window takes the Mac window frame: bar, rails, a card that fits", { timeout: 60000 }, async () => {
   using fixture = mkdtempDisposableSync(join(tmpdir(), "web-browser-fixture-"));
   const { app, write } = setUp(undefined, fixture.path);
@@ -93,7 +93,10 @@ test("a desktop window takes the Mac window frame: bar, rails, a card that fits"
     await phone.goto(url);
     await phone.locator(".body figure svg").first().waitFor();
     const seen = await measure(phone);
-    assert.equal(seen.card.width, 393, "a phone's card still fills its width");
+    // The approved phone deck needs two small, equal gutters for the stack edges.
+    const width = phone.viewportSize()!.width;
+    assert.ok(seen.card.left > 0 && seen.card.width >= width * .95, "the deck uses at least 95% of the phone");
+    assert.equal(seen.card.left, width - seen.card.right, "the card is centred");
     assert.equal(seen.listShown, false);
     assert.equal(seen.bodySize, "16px", "a phone keeps its 16px text");
     assert.equal(seen.overflow, false);

@@ -11,7 +11,7 @@
     "test": "node --test 'test/*.test.ts'",
     "typecheck": "tsc --noEmit",
     "check": "pnpm typecheck && pnpm test",
-    "check:preview-browser": "node --test 'test/browser/*.test.ts'",
+    "check:preview-browser": "node --test --test-concurrency=3 'test/browser/*.test.ts'",
     "preview:loopback": "node dev/preview.ts",
     "preview:certificate": "node dev/preview-certificate.ts"
   },

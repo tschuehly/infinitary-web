@@ -273,12 +273,15 @@ for (const size of sizes) {
   // Plan live-in-place (5): a thread line on a card kept in memory shows when the card is shown.
   test(`on a ${size.name} a thread line on a card read ahead shows when that card is shown`, { timeout: 60000 }, async (t) => {
     const { page, bump } = await open(size, t, [card(), second()]);
-    await page.waitForResponse((response) => response.url().endsWith("/cards/card-b/fragment"));
+    // A fast read-ahead may already have finished by the time the first card is visible.
+    await page.waitForFunction(() => performance.getEntriesByType("resource").some((entry) => entry.name.endsWith("/cards/card-b/fragment")));
     bump((state) => { state.threads = { "card-b": [{ who: "crewmate", at: "2026-12-05T22:00:00.000Z", text: "A line that arrived while you read the first card." }] }; }, true);
     await page.getByRole("button", { name: "Next card" }).click();
     await page.waitForFunction(() => document.querySelector("#axr-stage .card")?.getAttribute("data-axr-id") === "card-b");
-    await page.locator("#axr-stage .thread-list .msg").waitFor({ state: "attached", timeout: 8000 });
-    assert.match(await page.locator("#axr-stage .thread-list .msg").first().innerText(), /A line that arrived while you read the first card\./);
+    if (size.mobile) await page.locator(".thread-open").tap();
+    const message = page.locator("#axr-stage .thread-list .msg p");
+    await message.waitFor({ timeout: 8000 });
+    assert.match(await message.innerText(), /A line that arrived while you read the first card\./);
     assert.equal(await page.locator("#axr-stage .thread-open .n").innerText(), "1", "the head's count follows");
   });
 

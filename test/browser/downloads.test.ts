@@ -30,7 +30,9 @@ test("the phone shows a touchable picture and only downloads the PDF, keeping th
     const page = await browser.newPage({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
     await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
     const draft = page.getByLabel("Reply to this card");
+    await page.locator(".thread-open").tap();
     await draft.fill("Use the second slide.");
+    await page.locator(".thread-done").tap();
     const picture = page.getByRole("img", { name: "First slide" });
     assert.ok(await picture.evaluate((img) => img instanceof HTMLImageElement && img.naturalWidth > 0));
     await picture.tap({ trial: true });
@@ -41,6 +43,7 @@ test("the phone shows a touchable picture and only downloads the PDF, keeping th
     const [saved] = await Promise.all([page.waitForEvent("download"), link.tap()]);
     assert.equal(saved.suggestedFilename(), "Résumé 2026.pdf");
     assert.deepEqual(readFileSync((await saved.path())!), pdf);
+    await page.locator(".thread-open").tap();
     assert.equal(await draft.inputValue(), "Use the second slide.");
     assert.deepEqual(changes(), []);
   } finally {
