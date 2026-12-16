@@ -1,4 +1,4 @@
-/* Copied from Infinitary 0.8.15, MIT (see NOTICE.md beside this file). Changed: the light blocks follow prefers-color-scheme. */
+/* Copied from Infinitary 0.8.15, MIT (see NOTICE.md beside this file). Changed: the light blocks follow data-theme on the root, which the page sets from the device setting or the saved choice. */
 /* Infinitary — color system. Dark ("deep space") is the default theme; light opts in via [data-theme="light"]. */
 :root {
   --bg-0: #05070d; /* void — the opaque fallback behind --material-tint */
@@ -49,8 +49,7 @@
   --halo-boost: 1.2; /* @kind other */ /* the Firstmate's halo, lifted so it reads over the material */
   color-scheme: dark;
 }
-@media (prefers-color-scheme: light) {
-:root {
+:root[data-theme="light"] {
   --bg-0: #eef1f7;
   --material-tint: rgba(238, 241, 247, 1);
   --bg-1: #f7f9fc;
@@ -92,7 +91,6 @@
   --wire-boost: 1.4; /* @kind other */
   --halo-boost: 1.2; /* @kind other */
   color-scheme: light;
-}
 }
 /* Semantic aliases — declared on BOTH theme scopes so var() re-resolves inside [data-theme="light"] (aliases declared only on :root would freeze to dark values). */
 :root,
@@ -255,8 +253,7 @@ a:hover {
   --scale-stack: 0.97; /* @kind other — a card behind the shown one */
   --scale-pop: 0.94; /* @kind other — a popover grows from this size */
 }
-@media (prefers-color-scheme: light) {
-:root {
+:root[data-theme="light"] {
   --shadow-1: 0 1px 2px rgba(20, 30, 60, 0.1);
   --shadow-2: 0 8px 30px -12px rgba(20, 30, 60, 0.18);
   --shadow-card: 0 12px 40px -16px rgba(20, 30, 60, 0.22);
@@ -266,7 +263,6 @@ a:hover {
   --acrylic-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 12px 32px -12px rgba(20, 30, 60, 0.28),
     0 2px 8px -2px rgba(20, 30, 60, 0.1);
-}
 }
 
 /* Shared by the shell and every frame. Character motion has its own guard.

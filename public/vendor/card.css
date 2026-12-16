@@ -147,8 +147,8 @@
   /* One picture per theme (the startup note's hero pairs, docs/release-notes.md):
      an element marked data-inf-theme shows only while the frame is in that
      theme, so a dark and a light picture of one view swap when the theme does. */
-  @media (prefers-color-scheme: dark) { [data-inf-theme="light"] { display: none; } }
-  @media (prefers-color-scheme: light) { [data-inf-theme="dark"] { display: none; } }
+  [data-theme="dark"] [data-inf-theme="light"] { display: none; }
+  [data-theme="light"] [data-inf-theme="dark"] { display: none; }
   /* An ask to keep a secret (docs/secrets.md): its line saying where to type
      the values is for a window or phone that draws no field; this one does. */
   [data-inf-secret-elsewhere] { display: none; }

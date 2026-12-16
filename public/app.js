@@ -1603,6 +1603,14 @@ if (root) {
       action.catch(() => say("Fullscreen is unavailable in this browser."));
       return;
     }
+    if (button.id === "axr-theme") {
+      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("axr-theme", next); } catch {}
+      button.setAttribute("aria-label", next === "light" ? "Switch to dark mode" : "Switch to light mode");
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = next === "light" ? "#eef1f7" : "#05070d";
+      return;
+    }
     if (button.id === "axr-talk-open") return openConversation();
     const data = button.dataset;
     const card = button.closest(".card");

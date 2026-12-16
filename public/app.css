@@ -26,6 +26,8 @@ a { color: var(--accent); }
 .barrow > .strip { grid-column: 2; }
 .barrow > .side { grid-column: 3; justify-self: end; }
 .logrow { display: flex; align-items: flex-end; width: 100%; min-width: 0; }
+#axr-theme { flex: none; margin-left: auto; width: 36px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-1); font-size: 20px; cursor: pointer; }
+#axr-theme + #axr-fullscreen { margin-left: 0; }
 #axr-fullscreen { flex: none; width: 36px; height: 32px; margin-left: auto; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-1); font-size: 22px; cursor: pointer; }
 .bar #axr-talk { flex: 1 1 auto; min-width: 0; }
 .strip { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); border: 1px solid var(--line-1); background: var(--bg-1); }

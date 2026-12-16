@@ -55,14 +55,14 @@ const file = (name: string) => {
 };
 const asset = (name: string) => file(name).toString("utf8");
 const STYLES = ["vendor/tokens.css", "vendor/fonts.css", "vendor/card.css", "app.css"];
-for (const name of [...STYLES, "lanes.js", "app.js"]) file(name);
+for (const name of [...STYLES, "theme.js", "lanes.js", "app.js"]) file(name);
 /**
  * Names the page code this process serves: the public files and the server's own source, which draws the
  * fragments. A page that was drawn by another code reloads itself when idle (see `public/app.js`).
  */
 function codeOf(): string {
   const hash = createHash("sha256");
-  for (const name of [...STYLES, "lanes.js", "app.js"]) hash.update(file(name));
+  for (const name of [...STYLES, "theme.js", "lanes.js", "app.js"]) hash.update(file(name));
   const source = new URL("./", import.meta.url);
   for (const name of readdirSync(source).filter((one) => one.endsWith(".ts")).sort())
     hash.update(readFileSync(new URL(name, source)));
@@ -200,7 +200,7 @@ export function createApp({ axi: direct, gate, lanKey, admin, log = () => {}, co
   app.get("/app.css", (c) =>
     c.body(STYLES.map(asset).join("\n"), 200, { "Content-Type": "text/css; charset=utf-8" }),
   );
-  for (const name of ["lanes.js", "app.js"])
+  for (const name of ["theme.js", "lanes.js", "app.js"])
     app.get(`/${name}`, (c) => c.body(asset(name), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/fonts/:name", (c) => {
     const name = c.req.param("name");

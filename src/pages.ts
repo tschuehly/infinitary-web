@@ -21,6 +21,7 @@ export function page(title: string, token: string, content: string, code = ""): 
 <meta name="axr-code" content="${code}">
 <title>${escape(title)}</title>
 <link rel="stylesheet" href="/app.css">
+<script src="/theme.js"></script>
 <script src="/htmx.js" defer></script>
 <script src="/lanes.js" defer></script>
 <script src="/app.js" defer></script>
@@ -331,7 +332,7 @@ export function homePage(stage: Stage | undefined, card: string): string {
 </div>
 <div class="logrow"><div id="axr-talk" hidden>
 <button type="button" id="axr-talk-open" aria-label="Open the conversation" aria-describedby="axr-talk-preview"><span id="axr-talk-preview"></span><span id="axr-talk-rounds" hidden></span></button>
-</div><button type="button" id="axr-fullscreen" aria-label="Enter fullscreen" hidden>⛶</button></div>
+</div><button type="button" id="axr-theme" aria-label="Switch to light mode">◐</button><button type="button" id="axr-fullscreen" aria-label="Enter fullscreen" hidden>⛶</button></div>
 <p id="axr-status" role="status" hidden></p>
 </nav>
 <p id="axr-reach" class="reach"${stage ? " hidden" : ""}>Infinitary is closed on the Mac</p>
