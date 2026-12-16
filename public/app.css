@@ -30,7 +30,8 @@ a { color: var(--accent); }
 #axr-theme + #axr-fullscreen { margin-left: 0; }
 #axr-fullscreen { flex: none; width: 36px; height: 32px; margin-left: auto; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-1); font-size: 22px; cursor: pointer; }
 .bar #axr-talk { flex: 1 1 auto; min-width: 0; }
-.strip { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); border: 1px solid var(--line-1); background: var(--bg-1); }
+.strip, .barrow::before { border-radius: var(--radius-pill); border: 1px solid var(--line-1); background: var(--bg-1); }
+.strip { display: flex; gap: 2px; padding: 2px; }
 .strip button { width: 46px; height: 34px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--fg-1); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .strip button { position: relative; }
 .strip .badge { position: absolute; top: 1px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font: 600 11px/16px var(--font-mono); text-align: center; }
@@ -39,7 +40,10 @@ a { color: var(--accent); }
   /* Share the two rows so the tabs can shrink between the pager and theme button. */
   .bar { display: grid; grid-template-columns: minmax(36px, max-content) 1fr auto auto; padding-inline: 6px; }
   .barrow, .logrow { display: contents; }
-  .barrow > .strip { grid-column: 2 / 4; justify-self: center; max-width: 100%; }
+  .barrow::before { content: ""; grid-area: 1 / 1 / 2 / -1; align-self: stretch; z-index: -1; }
+  .barrow > .pager { grid-row: 1; margin-left: 4px; }
+  .bar .pager .count.back { background: none; }
+  .barrow > .strip { grid-area: 1 / 2 / 2 / 4; justify-content: space-around; border-color: transparent; background: none; }
   .strip button { padding: 0; }
   #axr-theme { grid-area: 1 / 4; }
   .bar #axr-talk { grid-area: 2 / 1 / auto / 3; margin-inline: 6px; }
