@@ -437,7 +437,11 @@ test("phone deck distinguishes a short drag from a flick and never presses merge
 
 // Approved shared read marks: an answer on a different card calls attention without reading it.
 test("phone list prioritizes working over unread and only opening the Reply notice reports its update", async (t) => {
-  const { page, bump, world } = await open(sizes[0]!, t, [card(), second({ awaiting: "answer", sentBackAt: 1796509200000 })]);
+  const { page, bump, world } = await open(sizes[0]!, t, [card(), second({
+    body: "<p>Pick a pace for nightly checks.</p><style>p{margin:0}</style>", awaiting: "answer", sentBackAt: 1796509200000,
+  })]);
+  // The face cannot draw. Only the matching answer on the back can count as read.
+  await page.route(/\/cards\/card-b\/frame\?/, (route) => route.abort());
   await page.locator("#axr-list-switch").tap();
   const row = page.locator('[data-row="card-b"]');
   await row.waitFor();
@@ -468,12 +472,22 @@ test("phone list prioritizes working over unread and only opening the Reply noti
   assert.deepEqual(seen(), []);
   const notice = page.locator("#axr-reply-pill");
   assert.match(await notice.innerText(), /Pick a pace/);
-  const reported = page.waitForResponse("**/cards/card-b/seen");
-  await notice.tap();
+  const sighting = () => page.waitForResponse("**/cards/card-b/seen", { timeout: 8000 });
+  const [reported] = await Promise.all([sighting(), notice.tap()]);
+  assert.equal(reported.status(), 200);
+  assert.equal(await page.locator(".body > iframe").count(), 1);
   await page.locator(".thread .msg p").waitFor();
   assert.match(await page.locator(".thread .msg p").innerText(), /slow pace/);
-  assert.equal((await reported).status(), 200);
-  assert.deepEqual(seen(), [["card-b", "life-2", "pace-answer"]]);
+  const first = ["card-b", "life-2", "pace-answer"];
+  assert.deepEqual(seen(), [first]);
+  const followup = sighting();
+  bump((state) => {
+    Object.assign(state.cards[1], { currentUpdateId: "pace-confirmed", currentUpdateSeen: false });
+    state.threads["card-b"].push({ who: "crewmate", at: "2026-12-05T22:01:00.000Z", text: "Nightly checks are scheduled." });
+  });
+  assert.equal((await followup).status(), 200);
+  assert.ok(await page.locator(".thread .msg p").filter({ hasText: "Nightly checks are scheduled." }).isVisible());
+  assert.deepEqual(seen(), [first, ["card-b", "life-2", "pace-confirmed"]]);
 });
 
 // Approved first mate: use the canvas's real paint timestamps, not the delay requested of the timer.
@@ -548,9 +562,13 @@ test("phone thread follows a waiting reply through live words, a step, a whole a
   await status.waitFor({ state: "hidden" });
   assert.equal(await page.locator("#axr-reply-pill").count(), 0);
   assert.match(await page.locator(".thread .msg p").innerText(), /^Both routes require a login\./);
-  bump((state) => Object.assign(state.cards[0], { ended: { line: "The crewmate ended this card: the routes changed." }, actions: [], replies: false, noteDone: { label: "Close" } }));
+  // An author’s reason is plain text, on a live redraw and on the next visit.
+  const line = "Its crewmate ended this card: the routes changed for <a> & <form> elements. Nothing on it waits on you.";
+  bump((state) => Object.assign(state.cards[0], { ended: { line }, actions: [], replies: false, noteDone: { label: "Close" } }));
   await page.locator('.chip[data-kind="ended"]').waitFor();
-  assert.match(await page.locator(".note").innerText(), /the routes changed/);
+  assert.equal(await page.locator(".note").innerText(), line);
+  await page.reload();
+  assert.equal(await page.locator(".note").innerText(), line);
   await page.getByRole("button", { name: "Close", exact: true }).tap();
   await page.locator("#axr-empty").waitFor();
   assert.deepEqual(world().changes().map((args) => args[1]), ["inf:cards:note-done"]);

@@ -221,7 +221,7 @@ ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
 ${card.ended ? "" : `<button type="button" class="minus" data-axr-aside aria-label="Put aside">${icon("minus")}</button>`}
 </header>
 <h1>${escape(card.title)}</h1>
-${notes.map((note) => `<p class="note">${note}</p>`).join("")}
+${notes.map((note) => `<p class="note">${escape(note)}</p>`).join("")}
 ${body(card, downloads(owner, attachments))}
 ${offer ? secretFields(offer) : ""}
 ${steps(card)}

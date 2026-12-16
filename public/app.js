@@ -964,7 +964,7 @@ function setThread(card, state) {
     threadToFoot(card);
     readAuthorLine(card);
   }
-  if (!opening && visibleCard() === card) reportSeen(card, rowFor(shown));
+  if (visibleCard() === card) reportSeen(card, rowFor(shown));
   if (card.querySelector("[data-axr-reply] textarea") === document.activeElement && !phone()) return;
   const next = opening ? (besideRoom() ? ".thread-collapse" : ".thread-done") : ".thread-open";
   card.querySelector(next)?.focus({ preventScroll: true });
@@ -1029,15 +1029,23 @@ function readAuthorLine(card) {
   const line = card.querySelector(".thread-list .fresh");
   if (line) setTimeout(() => line.classList.remove("fresh"), 4000);
 }
+function lastAuthorLine(list) {
+  const line = list?.lastElementChild;
+  return ["crewmate", "firstmate"].includes(line?.dataset.who) ? line : undefined;
+}
 function markAuthorLine(card) {
-  const line = card.querySelector(".thread-list")?.lastElementChild;
-  if (!["crewmate", "firstmate"].includes(line?.dataset.who)) return;
+  const line = lastAuthorLine(card.querySelector(".thread-list"));
+  if (!line) return;
   line.classList.add("fresh");
   card.querySelector(".thread-open").classList.add("unread");
   readAuthorLine(card);
 }
 
-function frameDrawn(card) {
+function updateDrawn(card, updateId) {
+  const list = card.querySelector(".thread-list");
+  if (list.dataset.update !== updateId) return false;
+  // The phone hides the face on a flip. Only a drawn answer counts there, not an empty thread.
+  if (onBack(card)) return lastAuthorLine(list)?.querySelector("p").getBoundingClientRect().height > 0;
   const frame = frameOf(card);
   return !frame || (frames.get(frame)?.ready && frame.getBoundingClientRect().height > 0);
 }
@@ -1046,7 +1054,7 @@ function reportSeen(card, row) {
   if (!row.updateId || row.seen || !openingOf(row.version) || off || !window.requestAnimationFrame) return;
   // Replies can change the update without changing the offer. Wait for the matching lines to
   // draw and recheck after paint: neither a prefetch nor a card behind a modal counts.
-  if (card.querySelector(".thread-list").dataset.update !== row.updateId || !frameDrawn(card)) return;
+  if (!updateDrawn(card, row.updateId)) return;
   const stamp = JSON.stringify([row.version, row.updateId]);
   if (sightings.get(row.id) === stamp) return;
   sightings.set(row.id, stamp);
@@ -1054,7 +1062,7 @@ function reportSeen(card, row) {
   requestAnimationFrame(() => requestAnimationFrame(async () => {
     if (sightings.get(row.id) !== stamp) return;
     if (visibleCard() !== card || rowFor(shown)?.updateId !== row.updateId || rowFor(shown)?.seen || versionIn(shown) !== row.version ||
-        card.querySelector(".thread-list").dataset.update !== row.updateId || !card.getClientRects().length || !frameDrawn(card)) {
+        !card.getClientRects().length || !updateDrawn(card, row.updateId)) {
       sightings.delete(row.id);
       return;
     }
