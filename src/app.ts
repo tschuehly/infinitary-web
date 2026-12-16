@@ -90,6 +90,7 @@ function stage(cards: Card[], keys: Map<string, string> = new Map()) {
     title: card.title,
     at: card.createdAt ?? 0,
     kind: kindOf(card),
+    ...(card.noteDone && !card.actions.length ? { noteDone: card.noteDone.label } : {}),
     ...(card.taskId && keys.has(card.taskId) ? { taskKey: keys.get(card.taskId) } : {}),
     ...(card.holdsPlace ? { holdsPlace: true } : {}),
   });
@@ -126,7 +127,12 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
   const session = createHmac("sha256", lanKey).update("infinitary-web session").digest("base64url");
   const pressed = new Map<string, number>();
   const live = liveFeed(direct);
-  const axi = withMemory(direct, live);
+  // Infinitary's onStage: a reply keeps the shown offer on stage while the author answers.
+  // Filter before caching so lists, links, threads and commands all see the same set.
+  const availableCards = async () => (await direct.cards()).filter((card) =>
+    (card.awaiting === undefined || card.sentBackAt !== undefined) && card.status !== "streaming",
+  );
+  const axi = withMemory({ ...direct, cards: availableCards }, live);
   const app = new Hono();
   /** Which way in each request came, from the gate's decision. */
   const via = new WeakMap<Request, string>();
@@ -235,6 +241,15 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
   }
   const find = async (id: string) => (isId(id) ? (await axi.cards()).find((one) => one.id === id) : undefined);
 
+  // Unlike choices, replies and message hints carry no version to Infinitary. Look past the watch cache
+  // just before sending. A revision keeps its thread; a new opening with the same id does not.
+  async function currentOpening(id: string, version: unknown) {
+    const card = (await availableCards()).find((one) => one.id === id);
+    if (!card || version === undefined) return card;
+    if (typeof version === "string" && (version.split("/")[1] ?? "") === (card.lifecycleId ?? "")) return card;
+  }
+  const unavailable = () => new AxiFailure("This card is not available.", "CARD_UNAVAILABLE");
+
   const taskKeys = async () => new Map((await axi.board()).tasks.map((task) => [task.id, task.key]));
 
   async function home(c: Context, wanted?: string) {
@@ -249,7 +264,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     const now = stage(cards, await taskKeys());
     const first = wanted === undefined ? now.cards[0]?.id : wanted;
     const card = cards.find((one) => one.id === first);
-    if (wanted !== undefined && !card) return send(c, "Card closed", messagePage("This card is not open any more"), 404);
+    if (wanted !== undefined && !card) return send(c, "Card unavailable", messagePage("Card unavailable"), 404);
     return send(c, card?.title ?? "Home", homePage(now, card ? await drawn(card) : ""));
   }
 
@@ -424,7 +439,10 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
       )
     )
       return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
-    return once(c, [id, version, action], () => axi.act(id, action, version, pairs as [string, string][]));
+    return once(c, [id, version, action], async () => {
+      if (!(await find(id))) throw unavailable();
+      return axi.act(id, action, version, pairs as [string, string][]);
+    });
   });
 
   app.post("/cards/:id/done", async (c) => {
@@ -434,6 +452,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
       return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
     const [offerId, lifecycleId] = version.split("/");
     return once(c, [id, version, "note-done"], async () => {
+      if (!(await find(id))?.noteDone) throw unavailable();
       await axi.noteDone(id, { ...(offerId ? { offerId } : {}), ...(lifecycleId ? { lifecycleId } : {}) }, text.trim());
       return {};
     });
@@ -448,13 +467,15 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
 
   app.post("/cards/:id/reply", limit, async (c) => {
     const id = c.req.param("id");
-    const { text, images, attachments } = await c.req.json<{ text: unknown; images?: unknown; attachments?: unknown }>();
+    const { text, images, attachments, version } = await c.req.json<{ text: unknown; images?: unknown; attachments?: unknown; version?: unknown }>();
     const sent = attached(images, attachments);
     if ("refused" in sent) return c.json(badAttachment(sent.refused), 400);
     if (!isId(id) || typeof text !== "string" || (!text.trim() && !count(sent)))
       return c.json({ error: "Write your reply first.", code: "BAD_REPLY" }, 400);
     if (count(sent) && text.trim().length > REPLY_CHARS)
       return c.json({ error: "A reply with attachments takes 4,000 characters.", code: "BAD_REPLY" }, 400);
+    const card = await currentOpening(id, version);
+    if (!card || card.replies === false) throw unavailable();
     if (count(sent)) await axi.replyWithAttached(id, text.trim(), sent);
     else await axi.reply(id, text.trim());
     return c.json({});
@@ -462,21 +483,24 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
 
   app.post("/cards/:id/aside", async (c) => {
     const id = c.req.param("id");
-    const { aside } = await c.req.json<{ aside: unknown }>();
+    const { aside, version } = await c.req.json<{ aside: unknown; version?: unknown }>();
     if (!isId(id) || typeof aside !== "boolean") return c.json({ error: "No such card.", code: "BAD_ASIDE" }, 400);
+    if (!(await currentOpening(id, version))) throw unavailable();
     await axi.setAside(id, aside);
     return c.json({});
   });
 
   app.post("/say", limit, async (c) => {
-    const { text, images, attachments, card } = await c.req.json<{ text: unknown; images?: unknown; attachments?: unknown; card?: unknown }>();
+    const { text, images, attachments, card, version } = await c.req.json<{ text: unknown; images?: unknown; attachments?: unknown; card?: unknown; version?: unknown }>();
     const sent = attached(images, attachments);
     if ("refused" in sent) return c.json(badAttachment(sent.refused), 400);
     const words = typeof text === "string" ? text.trim() : "";
     if ((!words && !count(sent)) || words.length > SAY_CHARS || (card !== undefined && !isId(card)))
       return c.json({ error: "Write your message first, at most 20,000 characters.", code: "BAD_MESSAGE" }, 400);
-    if (count(sent)) await axi.converse(words, sent, card);
-    else await axi.say(words, card);
+    const context = card ? await currentOpening(card, version) : undefined;
+    const visibleId = context?.minimized ? undefined : context?.id;
+    if (count(sent)) await axi.converse(words, sent, visibleId);
+    else await axi.say(words, visibleId);
     return c.json({});
   });
 
@@ -521,7 +545,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     log(`failed ${c.req.method}: ${failure instanceof AxiFailure ? code : failure.name}`);
     if (c.req.method === "GET" && c.req.header("accept")?.includes("text/html"))
       return send(c, message, messagePage(message), 502);
-    return c.json({ error: message, code }, 502);
+    return c.json({ error: message, code }, code === "CARD_UNAVAILABLE" ? 409 : 502);
   });
 
   return { app, token, stop: live.stop };

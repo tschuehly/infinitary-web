@@ -194,3 +194,101 @@ test("the event stream opens with the page key and code, and a board push on its
   const after = await until((text) => text.includes("event: work\n"));
   assert.ok(!after.includes("event: cards\n") && !after.includes("event: talk\n"), `only work: ${after}`);
 });
+
+// Web refusals: release arrives live, and a reply stamp keeps the thread on stage while its author answers.
+test("a waiting card appears on release without a reload and keeps its thread during a revision", async (t) => {
+  const { world, window, $, emit, waitFor } = await openPage();
+  t.after(() => window.close());
+  const state = sampleState();
+  const first = state.cards[0]!;
+  world.write({ ...state, cards: [{ ...first, awaiting: "close-out" }] });
+  await emit("cards");
+  assert.equal($("#axr-empty").hidden, false);
+  assert.equal($("#axr-stage .card"), null);
+  world.write({ ...state, cards: [first] });
+  await emit("cards");
+  assert.equal($("#axr-stage h1").textContent, first.title);
+  const field = $<HTMLTextAreaElement>("[data-axr-reply] textarea");
+  field.value = "Will that work on a tablet?";
+  field.focus();
+  const active = { ...first, awaiting: "answer", sentBackAt: first.createdAt };
+  world.write({ ...state, cards: [active] });
+  await emit("cards");
+  world.write({ ...state, cards: [{ ...active, awaiting: "close-out", offerId: "offer-3", title: "Revised routes" }] });
+  await emit("cards");
+  assert.equal($("#axr-stage h1").textContent, "Revised routes");
+  assert.equal(window.document.activeElement, field);
+  assert.equal(field.value, "Will that work on a tablet?");
+  $("[data-axr-reply] .send").click();
+  await waitFor(() => !field.value);
+  assert.deepEqual(world.changes(), [["card", "reply", "--json", "--", first.id, "Will that work on a tablet?"]]);
+});
+
+// Web refusals: keep a withdrawn draft, but neither a button nor Enter can send it anywhere.
+test("withdrawal leaves picks and words, no card commands, and a new message with no card context", async (t) => {
+  const { world, window, $, waitFor, emit, paths } = await openPage();
+  t.after(() => window.close());
+  window.matchMedia = (query) => ({ matches: query === "(pointer: fine)" }) as MediaQueryList;
+  const pick = $<HTMLInputElement>('.card input[name="route"]');
+  pick.click();
+  const field = $<HTMLTextAreaElement>("[data-axr-reply] textarea");
+  field.value = "Use the route we discussed";
+  field.focus();
+  const buttons = ["[data-axr-aside]", "[data-axr-act=save-defer]", "[data-axr-reply] .send"].map((s) => $<HTMLButtonElement>(s));
+  const state = sampleState();
+  world.write({ ...state, cards: [state.cards[1]] });
+  await emit("cards");
+  await emit("closed");
+  await emit("cards");
+  assert.equal(pick.checked, true);
+  assert.equal(field.isConnected, true);
+  assert.equal(field.value, "Use the route we discussed");
+  const before = paths.length;
+  for (const button of buttons) {
+    assert.ok(!button.isConnected || button.disabled || button.closest("[hidden]"), button.outerHTML);
+    button.click();
+  }
+  field.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.deepEqual(paths.slice(before), []);
+  const message = $<HTMLTextAreaElement>("#axr-message textarea");
+  const send = window.fetch;
+  const posts: unknown[] = [];
+  window.fetch = (input, init) => {
+    if (init?.method === "POST") posts.push(JSON.parse(String(init.body)));
+    return send(input, init);
+  };
+  message.value = "Check the latest build";
+  $("#axr-message .send").click();
+  await waitFor(() => !message.value);
+  assert.deepEqual(posts, [{ text: "Check the latest build" }]);
+  assert.deepEqual(world.changes(), [["say", "--json", "--", "Check the latest build"]]);
+  assert.equal(field.value, "Use the route we discussed");
+  $("#axr-stage .unavailable button").click();
+  await waitFor(() => $("#axr-stage .card")?.dataset.axrId === state.cards[1]!.id);
+  assert.equal(field.isConnected, false);
+  assert.equal(world.changes().length, 1);
+});
+
+// A lost submission may already have arrived. Neither a refresh nor a new opening may replay the old reply.
+test("an uncertain reply stays unsent locally and never follows a reopened card", async (t) => {
+  const { world, window, $, waitFor, emit } = await openPage();
+  t.after(() => window.close());
+  const reply = $<HTMLTextAreaElement>("[data-axr-reply] textarea");
+  reply.value = "Would the first option work on the tablet?";
+  const fetch = window.fetch;
+  window.fetch = async (input, init) => {
+    const result = await fetch(input, init);
+    if (init?.method === "POST") throw new TypeError("Connection lost after delivery");
+    return result;
+  };
+  $("[data-axr-reply] .send").click();
+  await waitFor(() => $("#axr-status").textContent.includes("Check there"));
+  const state = sampleState();
+  world.write({ ...state, cards: [{ ...state.cards[0], offerId: "offer-3", lifecycleId: "life-3", title: "A different plan" }] });
+  await emit("cards");
+  assert.equal($("#axr-stage h1").textContent, "A different plan");
+  assert.equal($<HTMLTextAreaElement>("#axr-stage [data-axr-reply] textarea").value, "");
+  assert.equal(reply.isConnected, true);
+  assert.equal(reply.value, "Would the first option work on the tablet?");
+  assert.deepEqual(world.changes(), [["card", "reply", "--json", "--", state.cards[0]!.id, reply.value]]);
+});

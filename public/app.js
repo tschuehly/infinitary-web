@@ -223,6 +223,7 @@ async function sendCapsule(capsule) {
   const chosen = attachedTo(capsule);
   if (off || capsule.dataset.sending || (!text && !chosen.length)) return;
   const card = capsule.closest(".card");
+  if (capsule !== byId("axr-message") && (!card || card !== current() || !onStage(card))) return;
   capsule.dataset.sending = "yes";
   const attachments = chosen.length ? { attachments: chosen.map(({ name, data }) => ({ name, data })) } : {};
   const named = chosen.length > 1 ? `${chosen[0].name} and ${chosen.length - 1} more` : chosen[0]?.name;
@@ -230,11 +231,14 @@ async function sendCapsule(capsule) {
   const pending = card ? null : optimisticTalk(text || named, text || "Attachment");
   try {
     if (card) {
-      await post(`/cards/${encodeURIComponent(card.dataset.axrId)}/reply`, { text, ...attachments });
+      await post(`/cards/${encodeURIComponent(card.dataset.axrId)}/reply`, { text, ...attachments, version: card.dataset.axrVersion });
       say("Reply sent.", true);
       readThread(card).catch(failed);
     } else {
-      await post("/say", { text, ...attachments, ...(shown && view === "home" && !inList() ? { card: shown } : {}) });
+      const visible = view === "home" && !inList() && byId("axr-stage").firstElementChild;
+      const context = visible && visible === current() && onStage(visible)
+        ? { card: shown, version: visible.dataset.axrVersion } : {};
+      await post("/say", { text, ...attachments, ...context });
       say("");
       pending.accepted = true;
       if (pendingTalk.includes(pending)) renderTalk();
@@ -338,8 +342,71 @@ const cards = new Map();
 const touched = new Set();
 const unread = new Set();
 
-const versionIn = (id) => stage?.cards.find((card) => card.id === id)?.version;
+const rowFor = (id) => stage?.cards.find((card) => card.id === id);
+const versionIn = (id) => rowFor(id)?.version;
 const current = () => (shown ? cards.get(shown) : undefined);
+
+// A draft may outlive its row. A new opening, even with the same id, is not its destination.
+function onStage(card) {
+  const row = rowFor(card.dataset.axrId);
+  return Boolean(row) && openingOf(row.version) === openingOf(card.dataset.axrVersion);
+}
+
+function updateControls(card) {
+  const available = onStage(card);
+  const revised = available && versionIn(card.dataset.axrId) !== card.dataset.axrVersion;
+  for (const control of card.querySelectorAll("[data-axr-aside], [data-axr-reply] .send, [data-axr-reply] .attach"))
+    control.hidden = !available;
+  for (const control of card.querySelectorAll("[data-axr-act], [data-axr-done]"))
+    control.hidden = !available || revised;
+  // Leave the author's own hidden attributes intact.
+  card.toggleAttribute("data-axr-unavailable", !available);
+  card.toggleAttribute("data-axr-revising", revised);
+  const actions = card.querySelector(".actions");
+  const notice = actions.querySelector(".unavailable");
+  if (available) notice?.remove();
+  else if (!notice && busyWith(card.dataset.axrId)) {
+    const discard = el("button", "choice", "Discard draft");
+    discard.type = "button";
+    discard.addEventListener("click", () => {
+      if (card !== current() || onStage(card)) return;
+      cards.delete(card.dataset.axrId);
+      touched.delete(card.dataset.axrId);
+      readHome().catch(failed);
+    });
+    actions.append(el("span", "unavailable", "Card unavailable.", discard));
+  }
+}
+
+// Keep displaced drafts in this page only, outside the live card and message composers.
+function keepDraft(card, keepPicks) {
+  const reply = card.querySelector("[data-axr-reply]");
+  const hasReply = textOf(reply) || attachedTo(reply).length;
+  const body = keepPicks && touched.has(card.dataset.axrId) && card.querySelector(".body");
+  if (!hasReply && !body) return;
+  const draft = el("details", "saved-draft", el("summary", "", `Draft: ${card.querySelector("h1").textContent}`));
+  if (body) {
+    for (const button of body.querySelectorAll("button")) button.remove();
+    draft.append(body);
+  }
+  if (hasReply) {
+    reply.querySelector(".send").remove();
+    reply.querySelector(".attach").remove();
+    draft.append(reply);
+  }
+  const discard = el("button", "choice", "Discard draft");
+  discard.type = "button";
+  discard.addEventListener("click", () => draft.remove());
+  draft.append(discard);
+  draft.addEventListener("toggle", () => { if (draft.open && hasReply) grow(reply); });
+  byId("axr-message").before(draft);
+}
+
+function retire(id) {
+  keepDraft(cards.get(id), true);
+  cards.delete(id);
+  touched.delete(id);
+}
 
 /** Answering it: a pick, typed words, attachments, or the cursor inside it. */
 function busyWith(id) {
@@ -359,6 +426,7 @@ function adopt(card) {
   wireBody(card.querySelector(".body"));
   showWritten(card.querySelector(".body"));
   drawFooter(card);
+  updateControls(card);
   setOff(card);
 }
 
@@ -417,15 +485,16 @@ const typingInBody = (card) =>
   card.contains(document.activeElement) && card.querySelector(".body").contains(document.activeElement) &&
   document.activeElement.matches("input:not([type=checkbox], [type=radio]), textarea");
 
-/**
- * Draws a revised card over the one on the page, in place: the head, title, notes, body, steps and
- * buttons change; the reply box, its words and attachments, the thread and the caret are the same
- * nodes. Picks stay by question name within one opening, and the scroll stays where it was.
- */
+/** Within one opening, keep the reply nodes for their attachments and caret, and carry picks by question name. */
 function redraw(card, fresh) {
   const id = card.dataset.axrId;
   const sameOpening = openingOf(card.dataset.axrVersion) === openingOf(fresh.dataset.axrVersion);
-  const picks = sameOpening ? picksOf(card.querySelector(".body")) : [];
+  if (!sameOpening) {
+    retire(id);
+    adopt(fresh);
+    return fresh;
+  }
+  const picks = picksOf(card.querySelector(".body"));
   const oldBody = card.querySelector(".body");
   const scrolls = scrollsOf(card);
   card.dataset.axrVersion = fresh.dataset.axrVersion;
@@ -443,17 +512,22 @@ function redraw(card, fresh) {
   body.replaceWith(freshBody);
   freshBody.after(...freshFace.querySelectorAll(":scope > .steps"));
   card.querySelector(".actions").replaceWith(fresh.querySelector(".actions"));
-  wireBody(freshBody);
-  if (!sameOpening) {
-    touched.delete(id);
-    delete card.dataset.step;
+  const reply = card.querySelector("[data-axr-reply]");
+  const newReply = fresh.querySelector("[data-axr-reply]");
+  if (!reply && newReply) card.querySelector(".actions").before(newReply);
+  if (reply && !newReply) {
+    keepDraft(card, false);
+    if (card.contains(reply)) reply.remove();
   }
+  wireBody(freshBody);
   putPicks(freshBody, picks);
   showWritten(freshBody);
   applyKey(card);
   drawFooter(card);
+  updateControls(card);
   setOff(card);
   for (const [node, top] of scrolls) (node === oldBody ? freshBody : node).scrollTop = top;
+  return card;
 }
 
 /** The task key in a card's head, from the board the list was read with. */
@@ -507,7 +581,7 @@ function readAhead(id) {
   readingAhead.set(
     id,
     fetchCard(id)
-      .then((card) => { if (card && !cards.has(id)) adopt(card); })
+      .then((card) => { if (card && onStage(card) && !cards.has(id)) adopt(card); })
       // A failed read leaves the press to fetch the card as it did before.
       .catch(() => {})
       .finally(() => readingAhead.delete(id)),
@@ -552,7 +626,7 @@ function readThread(card) {
     while (state.dirty) {
       state.dirty = false;
       const html = await (await get(`/cards/${encodeURIComponent(card.dataset.axrId)}/thread`)).text();
-      if (card.axrThread === html) continue;
+      if (!onStage(card) || card.axrThread === html) continue;
       card.axrThread = html;
       const fresh = document.createElement("template");
       fresh.innerHTML = html;
@@ -580,27 +654,30 @@ function readThread(card) {
 }
 
 let showing = 0;
-/** Only the shown card is in the page, so two bodies never share a question's name; the rest keep their picks aside. */
+/** Only one live form belongs on stage. Other open cards keep their picks in detached nodes. */
 async function show(id) {
+  if (id && !rowFor(id)) return;
   const turn = ++showing;
+  if (current() && shown !== id && !rowFor(shown) && !stage?.aside.some((row) => row.id === shown)) retire(shown);
   shown = id;
   unread.delete(id);
   drawPager();
   const holder = byId("axr-stage");
   if (!id) return holder.replaceChildren();
   const held = cards.get(id);
-  const card = held ?? (await fetchCard(id));
-  if (turn !== showing) return;
+  let card = held ?? (await fetchCard(id));
+  if (turn !== showing || !rowFor(id)) return;
   if (!held) adopt(card);
   // A card read ahead or answered earlier may have been revised, or have new thread lines, since.
   else if (versionIn(id) && held.dataset.axrVersion !== versionIn(id)) {
     const fresh = await fetchCard(id);
-    if (turn !== showing) return;
-    if (fresh) redraw(held, fresh);
+    if (turn !== showing || !rowFor(id)) return;
+    if (fresh) card = redraw(held, fresh);
   }
   // A card already there is left alone: putting it in again would reset its scroll and drop the focus in it.
   if (holder.firstElementChild !== card || holder.childElementCount > 1) holder.replaceChildren(card);
   applyKey(card);
+  updateControls(card);
   threadToFoot(card);
   if (held) readThread(card).catch(failed);
   for (const capsule of card.querySelectorAll(".capsule")) grow(capsule);
@@ -730,11 +807,11 @@ function listRow(row, away) {
   open.dataset.rowOpen = row.id;
   item.append(open);
   if (!away) {
-    if (kind === "note") {
+    if (row.noteDone) {
       const done = el("button", "rowdone");
       done.type = "button";
       done.dataset.rowDone = row.id;
-      done.setAttribute("aria-label", "Got it");
+      done.setAttribute("aria-label", row.noteDone);
       done.append(icon("check"));
       item.append(done);
     }
@@ -846,12 +923,21 @@ async function readHomeOnce() {
   const arrived = idsOf(now.cards).filter((id) => !known.includes(id));
   for (const id of arrived) unread.add(id);
   for (const id of [...unread]) if (!idsOf(now.cards).includes(id)) unread.delete(id);
+  const pill = byId("axr-pill");
+  if (pill && !rowFor(pill.dataset.card)) pill.remove();
   if (arrived.length && view !== "home") showPill(arrived[0]);
+  if (current()) updateControls(current());
 
   if (fromList && shown && !idsOf(now.cards).includes(shown) && !busyWith(shown))
     returnToList(departure(was, idsOf(now.cards), shown, [...unread]));
 
   const open = new Set(idsOf([...now.cards, ...now.aside]));
+  // Retire stale rows even if reading the next card is slow or fails.
+  drawPager();
+  if (sheet.open && segment === "cards" && JSON.stringify(before) !== JSON.stringify(now)) {
+    for (const tile of sheet.querySelectorAll("[data-open-card]")) if (!open.has(tile.dataset.openCard)) tile.remove();
+    drawConversation();
+  }
   const changed = (id) => Boolean(versionIn(id)) && cards.get(id).dataset.axrVersion !== versionIn(id);
   const holding = now.cards.filter((card) => card.holdsPlace).map((card) => card.id);
   const decide = () =>
@@ -866,12 +952,7 @@ async function readHomeOnce() {
     if (cards.has(next)) settle(cards.get(next), fetched);
     else adopt(fetched);
   }
-  if (shown && next === shown && cards.has(shown) && !open.has(shown) && busyWith(shown)) say("This card is not open any more.");
-  for (const id of [...cards.keys()]) {
-    if (id === next || open.has(id)) continue;
-    cards.delete(id);
-    touched.delete(id);
-  }
+  for (const id of cards.keys()) if (id !== next && !open.has(id)) retire(id);
   // The card head's task key follows the board, which a push may change with no card change.
   const drawnCard = current();
   if (drawnCard) applyKey(drawnCard);
@@ -881,7 +962,6 @@ async function readHomeOnce() {
     await show(next);
     if (arrived.includes(next)) current()?.classList.add("fresh");
   } else drawPager();
-  if (sheet.open && segment === "cards" && JSON.stringify(before) !== JSON.stringify(now)) drawConversation();
 }
 
 function showPill(id) {
@@ -889,6 +969,7 @@ function showPill(id) {
   const pill = el("button", "pill", "New card");
   pill.type = "button";
   pill.id = "axr-pill";
+  pill.dataset.card = id;
   pill.addEventListener("click", () => {
     listing = false;
     fromList = false;
@@ -899,11 +980,11 @@ function showPill(id) {
 }
 
 async function press(card, button) {
+  if (off || card.dataset.pressing || card !== current() || !onStage(card) || versionIn(shown) !== card.dataset.axrVersion) return;
   const reply = card.querySelector("[data-axr-reply]");
   const body = card.querySelector(".body");
   const done = button.hasAttribute("data-axr-done");
   const { pairs, missing } = answers(body);
-  if (off || card.dataset.pressing) return;
   if (button.hasAttribute("data-axr-default") && missing.length) {
     // A phone's thread sheet covers the questions: put it away so they show.
     if (sheetOpen(card)) setThread(card, "closed");
@@ -938,7 +1019,7 @@ async function press(card, button) {
     }
     await readHome();
   } catch (failure) {
-    // Closed or unreachable leaves the card as it is; a refusal means it changed: it is drawn again, picks kept.
+    // A changed offer needs a fresh reading, not an automatic second press.
     if (failure.code === "REFUSED") {
       await readHome().catch(failed);
       say(stage?.cards.concat(stage.aside).some((row) => row.id === id) ? "This card changed. Check it and press again." : "This card is not open any more.");
@@ -948,11 +1029,11 @@ async function press(card, button) {
 }
 
 async function doneFromList(id) {
-  const row = stage?.cards.find((one) => one.id === id);
-  if (!row || off) return;
+  const row = rowFor(id);
+  if (!row?.noteDone || off) return;
   try {
     await post(`/cards/${encodeURIComponent(id)}/done`, { version: row.version, text: "" });
-    say("Pressed: Got it", true);
+    say(`Pressed: ${row.noteDone}`, true);
     await readHome();
   } catch (failure) {
     failed(failure);
@@ -960,9 +1041,11 @@ async function doneFromList(id) {
 }
 
 async function putAside(id, aside) {
+  const row = (aside ? stage?.cards : stage?.aside)?.find((one) => one.id === id);
+  if (!row || off) return;
   try {
-    await post(`/cards/${encodeURIComponent(id)}/aside`, { aside });
-    if (aside && id === shown) {
+    await post(`/cards/${encodeURIComponent(id)}/aside`, { aside, version: row.version });
+    if (aside && id === shown && rowFor(id)) {
       const at = stage.cards.findIndex((card) => card.id === id);
       const rest = stage.cards.filter((card) => card.id !== id);
       const next = departure(stage.cards.map((card) => card.id), rest.map((card) => card.id), id, [...unread]);
@@ -1404,7 +1487,7 @@ function inUse() {
   const cardOpen = current();
   return (
     capsules.some((capsule) => capsule && (textOf(capsule) || attachedTo(capsule).length)) ||
-    touched.size > 0 ||
+    touched.size > 0 || Boolean(byId("axr-foot").querySelector(".saved-draft")) ||
     pendingTalk.length > 0 ||
     [...cards.values()].some((card) => card.dataset.pressing || card.contains(document.activeElement) && typingInBody(card)) ||
     (sheet.open && !docked()) ||
@@ -1618,6 +1701,7 @@ if (root) {
       for (const one of sheet.querySelectorAll("[data-cv]")) one.setAttribute("aria-pressed", String(one === button));
       drawConversation(false, true);
     } else if (data.openCard) {
+      if (!rowFor(data.openCard) && !stage?.aside.some((one) => one.id === data.openCard)) return;
       if (!docked()) sheet.close();
       listing = false;
       fromList = false;
@@ -1648,6 +1732,7 @@ if (root) {
     else if (data.threadCollapse !== undefined) setThread(card, "closed");
     else if (card.querySelector(".body").contains(button)) {
       event.preventDefault();
+      if (!onStage(card)) return;
       const named = data.infAction;
       const action = named && card.querySelector(`.actions [data-axr-act="${CSS.escape(named)}"]`);
       const reply = card.querySelector("[data-axr-reply]");
@@ -1658,7 +1743,7 @@ if (root) {
         reply.querySelector("textarea").focus();
       }
     } else if (data.axrStep) step(card, Number(data.axrStep));
-    else if (data.axrAside !== undefined) putAside(card.dataset.axrId, true);
+    else if (data.axrAside !== undefined && onStage(card)) putAside(card.dataset.axrId, true);
     else if (data.axrAct || data.axrDone !== undefined) press(card, button);
   });
 

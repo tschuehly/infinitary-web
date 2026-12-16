@@ -10,6 +10,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 ## What the page does
 
 - Home shows one open card at a time in the Mac's order: oldest first, so a new card goes last and a revised card keeps its place; a card the Mac raises again leads. Pick, press, reply with words, photos or files. Swipe left for the next card or right for the previous one. Vertical scrolling, interactive fields and sideways-scrolling tables keep their own gestures.
+- Home, the aside list, Conversation and direct links wait for the Mac to release a new card. A card you replied to stays available while its author answers. If a card disappears while you're answering, the page keeps your draft but hides the card's actions. A separate message goes to the first mate without the closed card. A reply never follows a reopened card or turns into a separate message. Displaced drafts stay on this page only, above the message box, until you discard them or leave the page.
 - A wide drawing shrinks to the screen's width, so all of it shows at once (on a desktop window it is rarely smaller than 95%). Pinch to zoom or turn the phone to read small labels.
 - Labels and display numbers a drawing places past its own edges still show: each drawing keeps a little room above and to its right for them.
 - On Home, the arrows and the count (`1/5`) sit left of the tabs. The aside count (`2 aside`) sits to the right. On phones the theme button takes that spot and the aside count sits beside the progress log.

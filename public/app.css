@@ -237,6 +237,10 @@ a { color: var(--accent); }
 .choice.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: var(--weight-medium); }
 .choice.primary.wait { background: transparent; border-color: var(--line-2); color: var(--fg-3); }
 .choice.danger { border-color: var(--danger); color: var(--danger); }
+.card[data-axr-unavailable] :is([data-inf-action], [data-inf-draft], .stepper),
+.card[data-axr-revising] [data-inf-action] { display: none !important; }
+.card[data-axr-unavailable] .capsule .line, .saved-draft .line { padding-inline: 8px; }
+.actions .unavailable { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
 .stepper { margin-right: auto; display: flex; align-items: center; gap: 2px; font: 12.5px var(--font-mono); color: var(--fg-3); }
 .stepper button { width: 32px; height: 37px; padding: 0; border: 0; background: transparent; color: var(--fg-2); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 button:disabled, textarea:disabled { opacity: .45; cursor: default; }
@@ -250,7 +254,7 @@ button:disabled, textarea:disabled { opacity: .45; cursor: default; }
 .pager .count.back { background: var(--accent-dim); color: var(--accent); }
 .aside { min-height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-1); color: var(--fg-3); background: transparent; font: 11px var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; white-space: nowrap; cursor: pointer; }
 
-/* the card list, after the Mac's: dot, kind, key, time, title; minus and a note's check always show */
+/* Keep the list's quick actions visible without hover so a phone can reach them. */
 #axr-list { padding: 4px 0 8px; }
 .row { display: flex; align-items: center; border-bottom: 1px solid var(--line-1); }
 .row.lit { background: var(--accent-dim); }
@@ -268,6 +272,10 @@ button:disabled, textarea:disabled { opacity: .45; cursor: default; }
 
 /* sticky first mate input and top-bar progress log */
 #axr-foot { position: sticky; bottom: 0; z-index: 2; min-width: 0; padding: 3px 10px calc(3px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line-1); background: var(--bg-1); }
+#axr-foot:has(.saved-draft) { flex-direction: column; align-items: center; max-height: 45dvh; overflow-y: auto; }
+.saved-draft { width: min(1040px, 100%); padding: 6px; font-size: 14px; }
+.saved-draft summary { color: var(--fg-1); cursor: pointer; }
+.saved-draft > .choice { margin-top: 8px; }
 #axr-message { border: 0; border-radius: 14px; padding: 0 0 0 8px; background: transparent; }
 /* Attach above send, so the field has the whole width beside one column of buttons. */
 #axr-message .line { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto; row-gap: 2px; }

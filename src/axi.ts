@@ -41,6 +41,9 @@ export type Card = {
   /** The author declared it takes the stage when it arrives. */
   holdsPlace?: boolean;
   minimized?: boolean;
+  awaiting?: "answer" | "close-out";
+  sentBackAt?: number;
+  status?: "streaming" | "ready";
   /** How wide the Mac draws the card; absent means wide. */
   width?: "regular" | "wide" | "full";
   noteDone?: { label: string };
