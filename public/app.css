@@ -26,12 +26,11 @@ a { color: var(--accent); }
 .barrow > .strip { grid-column: 2; }
 .barrow > .side { grid-column: 3; justify-self: end; }
 .logrow { display: flex; align-items: flex-end; width: 100%; min-width: 0; }
-#axr-theme { flex: none; margin-left: auto; width: 36px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-1); font-size: 20px; cursor: pointer; }
+#axr-theme { flex: none; margin-left: auto; width: 36px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-1); display: grid; place-items: center; cursor: pointer; }
 #axr-theme + #axr-fullscreen { margin-left: 0; }
 #axr-fullscreen { flex: none; width: 36px; height: 32px; margin-left: auto; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-1); font-size: 22px; cursor: pointer; }
 .bar #axr-talk { flex: 1 1 auto; min-width: 0; }
-.strip, .barrow::before { border-radius: var(--radius-pill); border: 1px solid var(--line-1); background: var(--bg-1); }
-.strip { display: flex; gap: 2px; padding: 2px; }
+.strip { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); border: 1px solid var(--line-1); background: var(--bg-1); }
 .strip button { width: 46px; height: 34px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--fg-1); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .strip button { position: relative; }
 .strip .badge { position: absolute; top: 1px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font: 600 11px/16px var(--font-mono); text-align: center; }
@@ -40,11 +39,11 @@ a { color: var(--accent); }
   /* Share the two rows so the tabs can shrink between the pager and theme button. */
   .bar { display: grid; grid-template-columns: minmax(36px, max-content) 1fr auto auto; padding-inline: 6px; }
   .barrow, .logrow { display: contents; }
-  .barrow::before { content: ""; grid-area: 1 / 1 / 2 / -1; align-self: stretch; z-index: -1; }
+  .barrow::before { content: ""; grid-area: 1 / 1 / 2 / -1; align-self: stretch; z-index: -1; border-radius: var(--radius-l); background: var(--bg-2); }
   .barrow > .pager { grid-row: 1; margin-left: 4px; }
   .bar .pager .count.back { background: none; }
-  .barrow > .strip { grid-area: 1 / 2 / 2 / 4; justify-content: space-around; border-color: transparent; background: none; }
-  .strip button { padding: 0; }
+  .barrow > .strip { grid-area: 1 / 2 / 2 / 4; justify-content: space-around; padding: 3px; border: 0; background: none; }
+  .strip button { padding: 2px; border-radius: 12px; background-clip: content-box; }
   #axr-theme { grid-area: 1 / 4; }
   .bar #axr-talk { grid-area: 2 / 1 / auto / 3; margin-inline: 6px; }
   .barrow > .side { grid-row: 2; }
@@ -59,7 +58,7 @@ a { color: var(--accent); }
 .admin-request .actions { display: flex; gap: 8px; }
 .admin-note { margin: 8px 0; font-size: 13px; color: var(--fg-2); }
 .admin-note.warn { color: var(--warn); }
-.strip button[aria-selected="true"] { background: color-mix(in srgb, var(--fg-1) 10%, transparent); }
+.strip button[aria-selected="true"] { background-color: color-mix(in srgb, var(--fg-1) 10%, transparent); }
 /* 11px and the narrow margin keep the line and its since time on one line at 360px. */
 .reach { margin: 0 12px 6px; display: flex; align-items: center; gap: 6px; font: 11px/1.4 var(--font-mono); color: var(--warn); }
 .reach::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }

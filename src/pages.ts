@@ -44,6 +44,9 @@ const ICONS = {
   minus: '<path d="M5 12h14"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
+  previous: '<path d="m16.5 3-9 9 9 9"/>',
+  next: '<path d="m7.5 3 9 9-9 9"/>',
+  theme: '<circle cx="12" cy="12" r="9.5"/><path fill="currentColor" stroke="none" d="M12 2.5a9.5 9.5 0 0 0 0 19Z"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   // panel-right-open: the chevron points into the card, where the thread goes.
   hide: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m11 15-3-3 3-3"/>',
@@ -345,16 +348,16 @@ export function homePage(stage: Stage | undefined, card: string): string {
   return `<div id="axr" data-stage="${escape(JSON.stringify(stage ?? null))}">
 <nav class="bar" id="axr-bar"><div class="barrow">
 <div id="axr-pager" class="pager" hidden>
-<button type="button" data-page="-1" aria-label="Previous card">${icon("left")}</button>
+<button type="button" data-page="-1" aria-label="Previous card">${icon("previous")}</button>
 <button type="button" class="count" id="axr-list-switch" aria-label="Show all cards as a list"></button>
-<button type="button" data-page="1" aria-label="Next card">${icon("right")}<i class="dot" hidden></i></button>
+<button type="button" data-page="1" aria-label="Next card">${icon("next")}<i class="dot" hidden></i></button>
 </div>
 <div class="strip" role="tablist">${tab("home", "Home")}${tab("tasks", "Tasks")}${tab("activity", "Activity")}${tab("usage", "Usage")}${tab("admin", "Admin")}</div>
 <div class="side"><button type="button" class="aside" hidden></button></div>
 </div>
 <div class="logrow"><div id="axr-talk" hidden>
 <button type="button" id="axr-talk-open" aria-label="Open the conversation" aria-describedby="axr-talk-preview"><span id="axr-talk-preview"></span><span id="axr-talk-rounds" hidden></span></button>
-</div><button type="button" id="axr-theme" aria-label="Switch to light mode">◐</button><button type="button" id="axr-fullscreen" aria-label="Enter fullscreen" hidden>⛶</button></div>
+</div><button type="button" id="axr-theme" aria-label="Switch to light mode">${icon("theme")}</button><button type="button" id="axr-fullscreen" aria-label="Enter fullscreen" hidden>⛶</button></div>
 <p id="axr-status" role="status" hidden></p>
 </nav>
 <p id="axr-reach" class="reach"${stage ? " hidden" : ""}>Infinitary is closed on the Mac</p>

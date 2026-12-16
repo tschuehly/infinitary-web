@@ -33,6 +33,13 @@ test("the theme button fits beside the phone tabs, switches dark and light and k
       assert.ok(pager.x + pager.width <= tabs.x, `the tabs clear both arrows and the count at ${width}px`);
       assert.ok(tabs.x + tabs.width <= theme.x && theme.x + theme.width <= width, `the toggle fits beside the tabs at ${width}px`);
       assert.ok(theme.y + theme.height <= (await box("#axr-talk")).y, `the toggle clears the conversation at ${width}px`);
+      // Uneven phone icons: the old arrows looked smaller even in the same SVG box. Measure the drawings.
+      const sizes = await page.locator(".pager svg, .strip svg, #axr-theme svg").evaluateAll((icons: SVGSVGElement[]) => icons.map(icon => {
+        const { width, height } = icon.getBBox();
+        return Math.max(width, height) * icon.getScreenCTM()!.a;
+      }));
+      assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 2, `icon spans at ${width}px: ${sizes.join(", ")}`);
+      assert.equal(sizes.length, 8, "both arrows, five tabs and theme switch");
     }
     await page.click("#axr-theme");
     const light = await read();
