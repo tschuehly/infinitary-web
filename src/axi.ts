@@ -10,6 +10,7 @@ export type Action = {
   label: string;
   default?: boolean;
   danger?: boolean;
+  declines?: boolean;
   variant?: string;
   effect?: { kind?: string; target?: string };
 };

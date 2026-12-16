@@ -15,7 +15,7 @@ export function sampleState() {
         body: plan,
         actions: [
           { id: "save-defer", label: "Save and defer" },
-          { id: "abandon", label: "Abandon" },
+          { id: "abandon", label: "Abandon", declines: true },
           { id: "approve", label: "Approve and build", default: true },
         ],
         offerId: "offer-1",

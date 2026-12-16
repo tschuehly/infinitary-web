@@ -431,10 +431,8 @@ function onStage(card) {
 function updateControls(card) {
   const available = onStage(card);
   const revised = available && versionIn(card.dataset.axrId) !== card.dataset.axrVersion;
-  for (const control of card.querySelectorAll("[data-axr-aside], [data-axr-reply] .send, [data-axr-reply] .attach"))
+  for (const control of card.querySelectorAll("[data-axr-aside], [data-axr-reply] .send, [data-axr-reply] .attach, [data-axr-act], [data-axr-done]"))
     control.hidden = !available;
-  for (const control of card.querySelectorAll("[data-axr-act], [data-axr-done]"))
-    control.hidden = !available || revised;
   // Leave the author's own hidden attributes intact.
   card.toggleAttribute("data-axr-unavailable", !available);
   card.toggleAttribute("data-axr-revising", revised);
@@ -705,11 +703,13 @@ function readThread(card) {
       list.replaceChildren(...fresh.content.querySelector(".thread-list").childNodes);
       localTimes(list);
       opener.querySelector(".n").textContent = list.children.length;
-      // Any new line, the person's own reply included, opens the thread so nothing written goes unseen.
       if (list.children.length > had) {
         const mine = list.lastElementChild?.dataset.who === "captain";
-        if (!threadShown(card)) setThread(card, "open");
-        else if (follow || mine) threadToFoot(card);
+        if (threadShown(card)) {
+          if (follow || mine) threadToFoot(card);
+        } else if (!mine || besideRoom()) setThread(card, "open");
+        // A first reply needs the phone's thread icon, not a sheet over the card.
+        else if (card.dataset.thread === "none") card.dataset.thread = "rest";
       }
     }
   })().finally(() => threadReads.delete(card));
@@ -1059,7 +1059,7 @@ async function press(card, button) {
     return say(`${MISSING} ${missing.join(", ")}`);
   }
   if (reply && attachedTo(reply).length) return say("Send your files first: a press carries words only.");
-  if (button.classList.contains("danger") && !confirm(`${button.textContent}?`)) return;
+  if (button.matches(".danger, .declines") && !confirm(`${button.textContent}?`)) return;
   const words = textOf(reply);
   if (words) pairs.push(["anything_else", words]);
   card.dataset.pressing = "yes";

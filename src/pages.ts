@@ -144,8 +144,8 @@ function footer(card: Card): string {
   const rest = card.actions.filter((action) => action.variant !== "ghost");
   const buttons = [...quiet, ...rest.filter((one) => !one.default), ...rest.filter((one) => one.default)].map(
     (action) => {
-      const kind = action.danger || action.variant === "danger" ? "danger" : action.default ? "primary" : "";
-      return `<button type="button" class="choice ${kind}" data-axr-act="${escape(action.id)}"${action.default ? " data-axr-default" : ""}>${escape(action.label)}</button>`;
+      const kind = action.danger || action.variant === "danger" ? " danger" : action.default ? " primary" : "";
+      return `<button type="button" class="choice${kind}${action.declines ? " declines" : ""}" data-axr-act="${escape(action.id)}"${action.default ? " data-axr-default" : ""}>${escape(action.label)}</button>`;
     },
   );
   if (!card.actions.length && card.noteDone)

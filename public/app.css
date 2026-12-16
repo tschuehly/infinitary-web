@@ -185,9 +185,9 @@ a { color: var(--accent); }
   .card[data-thread="open"] .thread-head .label { font-size: 12.57px; }
   .card[data-thread="open"] .thread-collapse { display: none; }
   .card[data-thread="open"] .thread-done { display: block; }
-  .card[data-thread="open"] > :is(.capsule, .actions) { flex: none; margin-inline: 12px; }
-  /* The questions it steps through are on the card, behind the sheet. */
-  .card[data-thread="open"] .stepper { display: none !important; }
+  .card[data-thread="open"] > :is(.capsule, .actions) { flex: none; margin-inline: 14px; }
+  /* The questions are behind the sheet. Keep the stepper's space so the choices wrap as on the card. */
+  .card[data-thread="open"] .stepper { visibility: hidden; }
   /* A sticky bar would trap its status below the sheet, regardless of the status's own z-index. */
   #axr:has(main:not([hidden]) #axr-stage:not([hidden]) .card[data-thread="open"]) .bar { position: static; z-index: auto; }
   #axr:has(main:not([hidden]) #axr-stage:not([hidden]) .card[data-thread="open"]) #axr-status { position: fixed; top: calc(6px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6; margin: 0; max-width: calc(100vw - 24px); }
@@ -239,8 +239,9 @@ a { color: var(--accent); }
 .choice.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: var(--weight-medium); }
 .choice.primary.wait { background: transparent; border-color: var(--line-2); color: var(--fg-3); }
 .choice.danger { border-color: var(--danger); color: var(--danger); }
-.card[data-axr-unavailable] :is([data-inf-action], [data-inf-draft], .stepper),
-.card[data-axr-revising] [data-inf-action] { display: none !important; }
+.card[data-axr-unavailable] :is([data-inf-action], [data-inf-draft], .stepper) { display: none !important; }
+/* Collapsing old choices shortens the page and clamps the scroll before the redraw can save it. */
+.card[data-axr-revising] :is([data-inf-action], .actions .choice) { visibility: hidden; }
 .saved-draft .line { padding-inline: 8px; }
 .stepper { margin-right: auto; display: flex; align-items: center; gap: 2px; font: 12.5px var(--font-mono); color: var(--fg-3); }
 .stepper button { width: 32px; height: 37px; padding: 0; border: 0; background: transparent; color: var(--fg-2); display: flex; align-items: center; justify-content: center; cursor: pointer; }

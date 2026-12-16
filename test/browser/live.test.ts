@@ -103,6 +103,73 @@ const title = (page: Page) => page.locator("#axr-stage h1").innerText();
 const titleBecomes = (page: Page, words: string) => page.waitForFunction((want) => document.querySelector("#axr-stage h1")?.textContent === want, words, { timeout: 8000 });
 const pick = (page: Page, name: string, value: string) => page.locator(`#axr-stage .body input[name="${name}"][value="${value}"]`);
 
+// Phone mis-tap report: a reply, opening the thread or a revision could put a different choice under a finger.
+for (const width of [360, 384, 412]) {
+  const phone = { name: "phone", viewport: { width, height: 832 }, mobile: true };
+  const plan = sampleState().cards[0];
+
+  test(`at ${width}px Abandon needs confirmation on the card and in the sheet`, async (t) => {
+    const { page, world } = await open(phone, t, [card(plan)]);
+    const prompts: string[] = [];
+    page.on("dialog", (dialog) => {
+      prompts.push(dialog.message());
+      return prompts.length === 1 ? dialog.dismiss() : dialog.accept();
+    });
+    const abandon = page.getByRole("button", { name: "Abandon" });
+    await scrollCardTo(page, Number.MAX_SAFE_INTEGER);
+    await abandon.tap();
+    assert.deepEqual(prompts, ["Abandon?"]);
+    assert.deepEqual(world().changes(), [], "cancel sends nothing");
+    await page.locator(".thread-open").tap();
+    await abandon.tap();
+    await page.locator("#axr-empty").waitFor();
+    assert.deepEqual(prompts, ["Abandon?", "Abandon?"]);
+    assert.deepEqual(world().changes().map((args) => args.at(-1)), ["abandon"]);
+  });
+
+  test(`at ${width}px my first reply leaves the card visible and its sheet keeps the footer rows`, async (t) => {
+    const { page } = await open(phone, t, [card({ ...plan, id: "card-a" })]);
+    await page.locator("[data-axr-reply] textarea").fill("Please keep the full card.");
+    await scrollCardTo(page, Number.MAX_SAFE_INTEGER);
+    await page.locator("[data-axr-reply] .send").tap();
+    await page.locator('.thread-list [data-who="captain"]').first().waitFor({ state: "attached" });
+    assert.ok(await page.locator(".thread-cue").isVisible(), "the reply appears on the card, not in a sheet");
+    assert.ok(await page.locator(".thread-open").isVisible());
+    const rows = () => page.locator(".card .actions").evaluate((footer) => [...footer.querySelectorAll("[data-axr-act]")].map((button) => {
+      const { left, top } = button.getBoundingClientRect();
+      return [left, top - footer.getBoundingClientRect().top];
+    }));
+    const face = await rows();
+    await page.locator(".thread-open").tap();
+    assert.ok(await page.locator(".thread").isVisible());
+    assert.deepEqual(await rows(), face);
+  });
+
+  test(`at ${width}px a revision keeps the footer in place and the old choices out of reach`, { timeout: 30000 }, async (t) => {
+    const { page, bump, world } = await open(phone, t, [card(plan)]);
+    await pick(page, "route", "tailscale").tap();
+    await pick(page, "body", "full").tap();
+    await page.evaluate(() => document.fonts.ready);
+    await scrollCardTo(page, Number.MAX_SAFE_INTEGER);
+    const approve = page.locator("[data-axr-default]");
+    const before = (await approve.boundingBox())!;
+    const footer = page.locator(".card .actions");
+    const bounds = await footer.boundingBox();
+    const hold = Promise.withResolvers<void>();
+    await page.route("**/cards/*/fragment", async (route) => { await hold.promise; await route.continue(); }, { times: 1 });
+    bump((state) => Object.assign(state.cards[0], { offerId: "offer-2", title: "Revised routes" }));
+    await page.locator("[data-axr-revising]").waitFor();
+    assert.equal(await approve.isVisible(), false);
+    assert.deepEqual(await footer.boundingBox(), bounds);
+    hold.resolve();
+    await titleBecomes(page, "Revised routes");
+    assert.deepEqual(await approve.boundingBox(), before);
+    await page.touchscreen.tap(before.x + before.width / 2, before.y + before.height / 2);
+    await page.locator("#axr-empty").waitFor();
+    assert.deepEqual(world().changes().map((args) => args.at(-1)), ["approve"]);
+  });
+}
+
 for (const size of sizes) {
   // Plan live-in-place (1), (3), (4): a revision, a new opening, and a press refused because the card changed.
   test(`on a ${size.name} a revised card redraws in place with picks kept, a new opening starts clean, and a refused press redraws`, { timeout: 90000 }, async (t) => {
