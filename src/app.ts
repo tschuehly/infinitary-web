@@ -6,7 +6,8 @@ import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import type { Decision } from "./access.ts";
 import { type Admin, signedInAt } from "./admin.ts";
-import { type Axi, AxiFailure, type Card, isId, versionOf } from "./axi.ts";
+import { type Axi, AxiFailure, type Card, type CardAnswer, isId, versionOf } from "./axi.ts";
+import { carriesMedia, FRAME_FILES, FRAME_POLICY, frameDocument, isFramed, MEDIA_NAME } from "./frame.ts";
 import { activityFragment, adminFragment, cardFragment, conversationFragment, homePage, kindOf, messagePage, page, pagerFragment, recordFragment, signInPage, talkFragment, tasksFragment, threadFragment, usageFragment } from "./pages.ts";
 import { type Attached, attached } from "./attachments.ts";
 import { cardDownloads, download, downloadId, taskDownloads } from "./downloads.ts";
@@ -32,6 +33,31 @@ const VERSION = /^[A-Za-z0-9_-]*\/[A-Za-z0-9_-]*$/;
 const ADMIN_TOKEN_SECONDS = 120;
 const REQUEST_ID = /^[0-9a-f]{32}$/;
 const TASK_KEY = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
+/** The most `inf:cards:media` answers a call, and so the most one range request gets. */
+const MEDIA_PIECE = 1024 * 1024;
+/** What each recording kind may be (docs/contract.json, inf:cards:media); anything else is no recording. */
+const MEDIA_TYPES: Record<string, string> = { mp4: "video/mp4", gif: "image/gif", m4a: "audio/mp4", mp3: "audio/mpeg", wav: "audio/wav" };
+/** Infinitary's CARD_ANSWERS_MAX_BYTES: a footer press's answers weigh at most 64 KiB of JSON. */
+const ANSWERS_BYTES = 64 * 1024;
+const ANYTHING_ELSE = "anything_else";
+
+/**
+ * A footer press's answers in Infinitary's own shape: a named field's values as `card act --answer`
+ * gives them, the card field's words as written, and each staged setting as JSON (frameFormScript.ts).
+ */
+function chromeAnswers(pairs: [string, string][], staged: [string, string][]): CardAnswer[] {
+  const named = new Map<string, string[]>();
+  const settings = new Set(staged.map(([name]) => name));
+  for (const [name, value] of pairs) if (!settings.has(name)) named.set(name, [...(named.get(name) ?? []), value]);
+  return [
+    ...[...named].map(([name, values]): CardAnswer =>
+      name === ANYTHING_ELSE
+        ? { name, values: [], changed: true, written: values.join("\n") }
+        // An emptied checkbox question sends no values, as the window sends one emptied by hand.
+        : { name, values: values.filter((value) => value !== ""), changed: true }),
+    ...staged.map(([name, json]): CardAnswer => ({ name, values: [json], changed: true, json: true })),
+  ];
+}
 
 const POLICY = [
   "default-src 'none'",
@@ -39,9 +65,13 @@ const POLICY = [
   // Card drawings are painted with style attributes.
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self'",
+  // A demo plays from the card's media route; a framed body's from a blob the page hands its frame.
+  "media-src 'self' blob:",
   "font-src 'self'",
   "connect-src 'self'",
   "manifest-src 'self'",
+  // A body that runs its own code is drawn in a sandboxed frame from this server (src/frame.ts).
+  "frame-src 'self'",
   "form-action 'self'",
   "base-uri 'none'",
   "frame-ancestors 'none'",
@@ -64,7 +94,7 @@ for (const name of [...STYLES, "theme.js", "lanes.js", "app.js"]) file(name);
  */
 function codeOf(): string {
   const hash = createHash("sha256");
-  for (const name of [...STYLES, "theme.js", "lanes.js", "app.js"]) hash.update(file(name));
+  for (const name of [...STYLES, "theme.js", "lanes.js", "app.js", ...FRAME_FILES]) hash.update(file(name));
   const source = new URL("./", import.meta.url);
   for (const name of readdirSync(source).filter((one) => one.endsWith(".ts")).sort())
     hash.update(readFileSync(new URL(name, source)));
@@ -114,6 +144,15 @@ export type Options = {
   /** Names the page code; a test sets it to stand for a merged change. */
   code?: string;
 };
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function sameKey(typed: string, key: string): boolean {
   const plain = (value: string) => Buffer.from(value.replace(/[^a-z0-9]/gi, "").toLowerCase());
@@ -441,22 +480,101 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     return c.body(Buffer.from(picture.data, "base64"), 200, { "Content-Type": picture.contentType });
   });
 
+  // The document a framed body runs in: sealed by its own policy, whatever opens it.
+  app.get("/cards/:id/frame", async (c) => {
+    const card = await find(c.req.param("id"));
+    if (!card || !isFramed(card.body)) return c.notFound();
+    const html = await frameDocument(
+      card.body,
+      { theme: c.req.query("theme") === "light" ? "light" : "dark", compact: c.req.query("text") === "compact" },
+      (kind, name) => (kind === "images" ? axi.picture(name) : axi.typeface(name)),
+    );
+    c.header("Content-Security-Policy", FRAME_POLICY);
+    return c.html(html);
+  });
+
+  /**
+   * A recording the open card names, read from the Mac a piece at a time and never kept: a range
+   * request gets at most one piece, which is how a player asks; a plain request gets the whole file.
+   */
+  app.get("/cards/:id/media/:name", async (c) => {
+    const name = c.req.param("name");
+    const kind = MEDIA_NAME.exec(name)?.[1];
+    const card = kind ? await find(c.req.param("id")) : undefined;
+    if (!card || !carriesMedia(card.body, name)) return c.notFound();
+    const signal = c.req.raw.signal;
+    const read = async (offset: number, length: number) => {
+      const piece = await axi.media(name, offset, length, signal);
+      return piece.contentType === MEDIA_TYPES[kind!] ? { size: piece.size, bytes: Buffer.from(piece.data, "base64") } : undefined;
+    };
+    const headers = { "Content-Type": MEDIA_TYPES[kind!]!, "Accept-Ranges": "bytes" };
+    const range = c.req.header("range");
+    if (range !== undefined) {
+      const asked = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      const unsatisfiable = (size: number | string) => c.body(null, 416, { "Content-Range": `bytes */${size}` });
+      if (!asked || (!asked[1] && !asked[2])) return unsatisfiable("*");
+      let start: number;
+      let end: number;
+      if (!asked[1]) {
+        const whole = await read(0, 0);
+        if (!whole) return c.notFound();
+        start = Math.max(0, whole.size - Number(asked[2]));
+        end = whole.size - 1;
+      } else {
+        start = Number(asked[1]);
+        end = asked[2] ? Number(asked[2]) : Number.MAX_SAFE_INTEGER;
+      }
+      if (!Number.isSafeInteger(start) || end < start) return unsatisfiable("*");
+      const piece = await read(start, Math.min(MEDIA_PIECE, end - start + 1));
+      if (!piece) return c.notFound();
+      if (start >= piece.size || !piece.bytes.length) return unsatisfiable(piece.size);
+      return c.body(new Uint8Array(piece.bytes), 206, {
+        ...headers,
+        "Content-Range": `bytes ${start}-${start + piece.bytes.length - 1}/${piece.size}`,
+      });
+    }
+    const first = await read(0, MEDIA_PIECE);
+    if (!first) return c.notFound();
+    let offset = first.bytes.length;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(first.bytes));
+        if (offset >= first.size) controller.close();
+      },
+      async pull(controller) {
+        const piece = await read(offset, Math.min(MEDIA_PIECE, first.size - offset));
+        if (!piece?.bytes.length) return controller.error(new Error("The recording changed while it was read."));
+        offset += piece.bytes.length;
+        controller.enqueue(new Uint8Array(piece.bytes));
+        if (offset >= first.size) controller.close();
+      },
+    });
+    return c.body(stream, 200, { ...headers, "Content-Length": String(first.size) });
+  });
+
   app.post("/cards/:id/act", async (c) => {
     const id = c.req.param("id");
-    const { action, version, answers } = await c.req.json<{ action: unknown; version: unknown; answers: unknown }>();
+    const { action, version, answers, staged, reading } = await c.req.json<{ action: unknown; version: unknown; answers: unknown; staged?: unknown; reading?: unknown }>();
     const pairs = Array.isArray(answers) ? answers : [];
+    const settings = staged === undefined ? [] : staged;
+    const pair = (one: unknown) => Array.isArray(one) && one.length === 2 && typeof one[0] === "string" && typeof one[1] === "string";
     if (
       !isId(id) ||
       !isId(action) ||
       !isVersion(version) ||
-      !pairs.every(
-        (one) => Array.isArray(one) && typeof one[0] === "string" && /^[^=]+$/.test(one[0]) && typeof one[1] === "string",
-      )
+      !pairs.every((one) => pair(one) && /^[^=]+$/.test(one[0])) ||
+      !Array.isArray(settings) ||
+      !settings.every((one) => pair(one) && one[0] && one[0].length <= 128 && isJson(one[1]))
     )
       return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
     return once(c, [id, version, action], async () => {
-      await destination(id, version, "choice");
-      return axi.act(id, action, version, pairs as [string, string][]);
+      const card = await destination(id, version, "choice");
+      if (!isFramed(card!.body)) return axi.act(id, action, version, pairs as [string, string][]);
+      // A framed body's settings are no question `card act` knows, so its press goes as the window's own.
+      const sent = chromeAnswers(pairs as [string, string][], settings as [string, string][]);
+      if (Buffer.byteLength(JSON.stringify(sent)) > ANSWERS_BYTES) throw new AxiFailure("These answers are larger than Infinitary takes (64 KB).", "TOO_LARGE");
+      const [offerId, lifecycleId] = version.split("/");
+      return axi.actWith(id, action, { ...(offerId ? { offerId } : {}), ...(lifecycleId ? { lifecycleId } : {}) }, sent, reading === "fallback" ? "fallback" : "fresh");
     });
   });
 

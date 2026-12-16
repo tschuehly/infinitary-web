@@ -1,0 +1,337 @@
+<p><strong>Video 53 · test copy.</strong> Nothing goes live, merges or publishes.</p><div data-pq-live hidden><ol><li>Watch the original MP4 with sound below the silent preview.</li><li>Choose a rating and tick the box confirming you watched it.</li><li>Click <b>Approve with rating</b> in the app.</li></ol><details><summary>What the test reads</summary><p>Only this test decision, your rating, the confirmation and the attached video’s fingerprint go into a disposable Studio. No live rating changes.</p><p>The saved trial rating doesn’t count. Send changes returns test notes instead. Later defers the test.</p></details></div><figure class="pq" aria-label="Video review · timed feedback and rating">
+<style>@font-face{font-family:PQDisplay;src:url("app-frame://typefaces/studio-d3f9ade95340ebb3b3400ecfdfae2d56.woff2") format('woff2');font-weight:300 700}
+@font-face{font-family:PQText;src:url("app-frame://typefaces/studio-5fe2bb2f523a173e958842ab14693757.woff2") format('woff2');font-weight:300 900}
+figure.pq{--paper:#fdf8f6;--panel:#fff;--line:#e7d6cc;--ink:#3d3532;--muted:#6f625c;--coral:#a64137;--wash:#fff0eb;--action:#a64137;
+  container-type:inline-size;margin:0;padding:14px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;font:500 14px/1.35 PQText,system-ui,sans-serif}
+figure.pq[data-dark]{--paper:#1d1815;--panel:#27211e;--line:#665248;--ink:#f7eee9;--muted:#d8c8c0;--coral:#ff9d93;--wash:#412721;--action:#a9362d}
+.pq *{box-sizing:border-box;min-width:0}
+.pq header,.pq-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pq header{justify-content:space-between;margin-bottom:16px;gap:6px 12px}
+.pq header strong{font:650 27px/1.04 PQDisplay,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.pq header a{color:var(--coral);font-weight:700}
+.pq-grid{display:grid;grid-template-columns: min(34%,300px) minmax(0,1fr);grid-template-rows:auto auto 1fr;gap:8px 22px;align-items:start}
+.pq-phone{grid-row:1/4;position:relative;aspect-ratio:9/16;margin:6px;background:#17120f;box-shadow:0 0 0 6px #17120f,0 8px 22px #24160c22;overflow:hidden;border-radius:9% / 5.06%}
+.pq-phone img.pq-tiles{position:absolute;inset:0 auto auto 0;max-width:none;max-height:none;object-fit:fill;margin:0;border:0;border-radius:0;pointer-events:none}
+.pq-zones,.pq-boxes,.pq-draw{position:absolute;inset:0;user-select:none}
+.pq-draw{cursor:crosshair;touch-action:none}
+.pq-zones div,.pq-boxes div{position:absolute;pointer-events:none}
+.pq-zones div{background:#ff4d4852;border:1px dashed #ff857c}
+.pq-boxes div{background:#ffd26433;border:2px solid #ffce4d;box-shadow:0 0 0 1px #422b16, inset 0 0 0 1px #422b16;border-radius:3px}
+.pq-boxes .pq-pending{border-style:dashed}
+.pq-controls,.pq-edit,.pq-compare{grid-column:2;display:grid;gap:8px}
+.pq-controls{grid-template-columns:auto 1fr;align-items:center}
+.pq-controls>.pq-row:first-child{grid-column:1/-1;justify-content:space-between}
+.pq-guides{justify-content:flex-end}
+.pq-kicker{color:var(--muted);font:800 11px/1.3 PQText,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+.pq output,.pq-scale,.pq-time{font-variant-numeric:tabular-nums;color:var(--muted)}
+.pq button,.pq input[type=text]{min-height:44px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font:700 14px/1.25 PQText,sans-serif;font-variant-numeric:tabular-nums}
+.pq button:hover,.pq button[aria-pressed=true]{border-color:var(--coral);color:var(--coral);background:var(--wash)}
+.pq button.pq-play,.pq button.pq-add,.pq-rating input:checked + span{background:var(--action);border-color:var(--action);color:white}
+.pq button.pq-play{min-width:74px}
+.pq :focus-visible{outline:2px solid var(--coral);outline-offset:3px}
+.pq-timeline{position:relative;height:54px;margin:0 8px;touch-action:none}
+.pq-rail,.pq-fill{position:absolute;inset:17px 0 auto;height:6px;border-radius:5px;background:var(--line)}
+.pq-fill{top:0;width:0;background:var(--coral)}
+.pq-head,.pq-marks i{position:absolute;top:50%;transform:translate(-50%,-50%);border-radius:8px}
+.pq-head{width:3px;height:26px;background:var(--ink)}
+.pq-marks i{width:13px;height:13px;box-shadow:0 0 0 2px var(--paper);background:var(--coral)}
+.pq-timeline input[type=range]{position:absolute;inset:0 -8px auto;width:calc(100% + 16px);height:40px;margin:0;opacity:0;cursor:ew-resize;touch-action:none}
+.pq-timeline:focus-within{outline:2px solid var(--coral);outline-offset:3px}
+.pq-scale{position:absolute;top:35px;inset-inline:0;display:flex;justify-content:space-between;font-size:12px;pointer-events:none}
+.pq input[type=text]{flex:1;cursor:text;font-weight:500;min-width:100px;padding-inline:10px;border-color:var(--muted)}
+.pq input::placeholder{color:var(--muted)}
+.pq button.pq-add{min-width:105px}
+.pq-tip,.pq figcaption,.pq-empty{font:500 12.5px/1.4 PQText,sans-serif;color:var(--muted)}
+.pq figcaption{margin-top:12px}
+.pq .pq-rating{border:none;margin:0;padding:0;display:block}
+.pq .pq-rating legend{padding:0;margin-bottom:5px}
+.pq-rating label{position:relative;display:block;cursor:pointer;margin:0;padding:0}
+.pq-rating label span{display:grid;place-items:center;width:44px;height:44px;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-size:16px}
+.pq-rating label input{position:absolute;inset:0;margin:0;width:100%;height:100%;cursor:pointer;opacity:0}
+.pq-rating input:focus-visible + span{outline:2px solid var(--coral);outline-offset:3px}
+.pq-status{color:var(--coral);font-weight:700}
+.pq-status:empty,.pq [hidden]{display:none}
+.pq-notes{display:grid;gap:6px;max-height:270px;overflow:auto;padding:3px}
+.pq-note{display:flex;gap:6px;flex-wrap:wrap;align-items:center;border:1px solid var(--line);border-radius:9px;padding:5px;background:var(--panel)}
+.pq-note.pq-active{border-color:var(--coral);background:var(--wash)}
+.pq-note .pq-jump{display:grid;gap:4px;flex:1 1 152px;text-align:left;overflow-wrap:anywhere;border:none;background:transparent;color:var(--ink);font-weight:500;padding:5px}
+.pq-note .pq-time{color:var(--coral);font-weight:750;font-size:12px}
+.pq-note small{font-size:12.5px;color:var(--muted)}
+.pq-compare table{table-layout:fixed;border-collapse:collapse;width:100%;margin:0;font:500 12.5px/1.3 PQText,sans-serif;color:var(--ink)}
+.pq-compare caption{font-weight:750;text-align:left;margin:6px 0 2px}
+.pq-compare th,.pq-compare td{text-align:left;vertical-align:top;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--line);padding:5px 5px 5px 0;color:inherit;background:none}
+.pq-compare th:first-child{width:23%}
+.pq-compare thead{color:var(--muted)}
+.pq-original figure[data-inf-demo]>img{max-width:122px;max-height:218px}
+@container (max-width:825px){.pq-controls{grid-template-columns:1fr}.pq-guides{justify-content:start}}
+@container (max-width:590px){
+ .pq-grid{grid-template-columns: min(48%,220px) minmax(0,1fr);gap:10px 14px;grid-template-rows:auto auto auto}
+ .pq-phone{grid-row:1;align-self:center}.pq-controls{grid-row:1;align-self:center}.pq-edit,.pq-compare{grid-column:1/-1}
+ .pq-controls .pq-row{gap:5px}.pq-controls button{flex:1;padding-inline:4px;font-size:13px}
+ .pq-controls button.pq-play,.pq-guides .pq-kicker,.pq-controls output{flex-basis:100%}
+ .pq-rating .pq-row{justify-content:space-between;gap:4px}
+ .pq input[type=text]{font-size:16px}.pq header strong{font-size:23px}
+}
+@container (max-width:345px){.pq-controls button{font-size:12px}.pq-guides button:first-of-type{flex-basis:100%}.pq-compare th:first-child{width:26%}}
+</style>
+<header><strong>Die Feier sieht mit</strong> <div style="padding-block:6px"><a href="https://studio.example/?c=53-die-feier-sieht-mit">Open Studio · different cut</a></div></header>
+<div class="pq-fallback">
+  <img src="app-frame://images/studio-0aabef9fb9f20256767a2d24f86494ec.png" style="display:block;width:min(100%,288px,31svh);height:auto;max-height:none;cursor:default;margin:8px auto" alt="Still at 8.4 seconds: a proposal photo with the caption ‘Direkt ab in die Live-Slideshow.’">
+  <p><b>8.4 s of 16.8 s</b> · This web card can show a still but cannot play the video. Only the Mac app can record this test approval.</p>
+</div>
+<div class="pq-grid" data-pq-live hidden>
+  <div class="pq-phone" tabindex="0" role="group" aria-label="Silent preview. Space plays, arrows step, drag to highlight.">
+    <template><img class="pq-tiles" style="width:1800%;height:1000%" src="app-frame://images/studio-21443e0a129b11a692a6d163a0bbbdc6.jpg" alt="168 frames from video 53, shown one at a time: a guest filming, the wedding slideshow and the end card."></template>
+    <div class="pq-zones"></div><div class="pq-boxes"></div><div class="pq-draw"></div>
+  </div>
+  <div class="pq-controls">
+    <div class="pq-row"><span class="pq-kicker">Silent preview</span><output></output></div>
+    <div class="pq-row pq-transport"><button type="button" class="pq-play">Play</button>
+      <button type="button" class="pq-back" aria-label="Back 0.1 second">−0.1 s</button><button type="button" class="pq-next" aria-label="Forward 0.1 second">+0.1 s</button></div>
+    <div class="pq-row pq-guides" role="group" aria-label="Safe zones"><span class="pq-kicker">Guides</span>
+      <button type="button" data-zone="" aria-pressed="true">Off</button><button type="button" data-zone="TikTok" aria-pressed="false">TikTok</button><button type="button" data-zone="Reels" aria-pressed="false">Reels</button></div>
+  </div>
+  <div class="pq-edit">
+    <div class="pq-timeline"><div class="pq-rail"><div class="pq-fill"></div><div class="pq-marks"></div><div class="pq-head"></div></div>
+      <input type="range" min="0" step="1" value="0" aria-label="Video timeline"><div class="pq-scale"></div></div>
+    <div class="pq-row pq-compose"><input type="text" maxlength="500" aria-label="Note at the displayed time" placeholder="What should change?"><button type="button" class="pq-add">Add note</button></div>
+    <div class="pq-row pq-tip"><span>Drag on the frame to mark an area.</span><button type="button" class="pq-clear" hidden>Clear box</button></div>
+    <fieldset class="pq-rating" data-inf-options-only><legend class="pq-kicker">Rating for approval</legend><div class="pq-row"><label><input type="radio" required name="rating-e3d7d186eac82d241d1d49bbf4319a3e1fa321c7e57b81d110154503650376ad" value="1" data-rating="1"><span>1</span></label><label><input type="radio" required name="rating-e3d7d186eac82d241d1d49bbf4319a3e1fa321c7e57b81d110154503650376ad" value="2" data-rating="2"><span>2</span></label><label><input type="radio" required name="rating-e3d7d186eac82d241d1d49bbf4319a3e1fa321c7e57b81d110154503650376ad" value="3" data-rating="3"><span>3</span></label><label><input type="radio" required name="rating-e3d7d186eac82d241d1d49bbf4319a3e1fa321c7e57b81d110154503650376ad" value="4" data-rating="4"><span>4</span></label><label><input type="radio" required name="rating-e3d7d186eac82d241d1d49bbf4319a3e1fa321c7e57b81d110154503650376ad" value="5" data-rating="5"><span>5</span></label></div></fieldset>
+    <div class="pq-status" role="status"></div>
+    <div class="pq-notes"></div>
+  </div>
+  <div class="pq-compare">
+    <table><caption>Review tools</caption><thead><tr><th>Feature</th><th>This card</th><th>Studio</th></tr></thead>
+      <tbody><tr><th>Playback</th><td>Silent · 10 fps</td><td>Source or MP4 with sound</td></tr>
+      <tr><th>Notes</th><td>Time and box</td><td>Time and MP4 still</td></tr>
+      <tr><th>Guides</th><td>TikTok, Reels</td><td>Also Shorts, feed crop</td></tr>
+      <tr><th>Approval</th><td>Original below</td><td>Original MP4</td></tr></tbody></table>
+  </div>
+</div>
+<figcaption data-pq-live hidden>Choose a rating to approve the original. Use Send changes for notes or fixes you want revised.</figcaption>
+<script>(() => {
+  const {reference, key, history, zones, count, cols, duration} = {"reference":{"concept":"53-die-feier-sieht-mit","batch":"proof-human-pilot","sha256":"6e4f8deae8d63e8b532aada14e64f8b4c6f460af58e88ba6a36d6df0e9c08bfe","version":"1797447008894.6733-9910054","draftAt":"2026-12-16T18:50:09.090Z","round":1},"key":"e3d7d186eac82d241d1d49bbf4319a3e1fa321c7e57b81d110154503650376ad","history":[],"zones":{"TikTok":[{"l":0,"t":0,"w":1080,"h":150,"label":"Oben: Folge ich / Für dich"},{"l":930,"t":1000,"w":150,"h":650,"label":"Aktionen"},{"l":0,"t":1570,"w":1080,"h":350,"label":"@handle · Caption · Sound"}],"Reels":[{"l":0,"t":0,"w":1080,"h":250,"label":"Oben: Name · Audio"},{"l":950,"t":1150,"w":130,"h":400,"label":"Aktionen"},{"l":0,"t":1550,"w":1080,"h":370,"label":"Caption · Audio-Bar"}],"Shorts":[{"l":0,"t":0,"w":1080,"h":150,"label":"YouTube: oben"},{"l":950,"t":1150,"w":130,"h":450,"label":"YouTube: Aktionen"},{"l":0,"t":1650,"w":1080,"h":270,"label":"YouTube: Titel · Kanal"}]},"count":168,"cols":18,"duration":16.8}; // gitleaks:allow (a review hash that also names the card's fields)
+  const root = document.currentScript?.closest('figure') || document.querySelector('figure.pq');
+  const $ = selector => root.querySelector(selector);
+  const phone = $('.pq-phone'), draw = $('.pq-draw');
+  // The phone web client removes scripts and styles independently. Keep the sheet inert until
+  // the card can crop it and the host can retain feedback; the poster needs neither feature.
+  const tiles = $('template');
+  if (!tiles?.content || getComputedStyle(phone).overflow !== 'hidden' || typeof window.inf?.stage !== 'function') return;
+  tiles.replaceWith(tiles.content);
+  const sheet = $('.pq-tiles');
+  const slider = $('input[type=range]'), input = $('input[type=text]'), play = $('.pq-play');
+  const status = $('.pq-status'), notes = $('.pq-notes'), marks = $('.pq-marks');
+  const last = count - 1;
+  const fmt = t => t.toFixed(1)+' s';
+  const frame = t => Math.max(0, Math.min(last, Math.round(t*10)));
+  const position = i => 100*i/Math.max(1,last)+'%';
+  let index = 0, timer, drag, pending, zone = '', rating = null, comments = [], fixes = [];
+  const all = () => [...history,...comments].sort((a,b) => a.second-b.second);
+  const draft = () => input.value.trim() ? { second:index/10, text:input.value.trim(), box:pending || null } : null;
+  const snapshot = () => ({reference, rating, comments, fixes, draft:draft(), pending, index, zone});
+  const needsChanges = () => comments.length > 0 || !!draft() || fixes.some(f => f.state === 'rejected');
+  // The host ignores disabled questions. Keep confirmation required, but never let a conflicting
+  // draft silently close as approval and strand its notes in the answered round.
+  document.addEventListener('click', event => {
+    if (event.target.matches('[data-pq-watched]') && needsChanges()) event.preventDefault();
+  });
+  // Hidden native fields can be restored while this document still shows only the poster.
+  // Readiness belongs to this mount, never to the draft restored from another one.
+  let saved, interactive = false;
+  function stage(){
+    const value = snapshot();
+    // Reject the whole edit, not the last complete draft. Include JSON escaping and fix choices
+    // in the host's 16,384-character field budget; never remove its restore callback.
+    const encoded = JSON.stringify(value);
+    if (encoded.length > 16000) {
+      restore(JSON.parse(saved));
+      status.textContent = 'Draft full. Last edit not added. Send or shorten the existing notes.';
+      return;
+    }
+    saved = encoded;
+    const blocked = needsChanges();
+    const watch = document.querySelector('[data-pq-watched]');
+    if (watch){
+      if (blocked) watch.checked = false;
+      watch.setAttribute('aria-disabled',String(blocked));
+      document.querySelector('[data-pq-block]').hidden = !blocked;
+    }
+    status.textContent = blocked ? 'Choose Send changes to return this cut.' : '';
+    window.inf.stage(`video-review-${key}`,{...value,interactive},restore);
+  }
+  function el(parent, tag, text, cls){
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text) node.textContent = text;
+    if (tag === 'button') node.type = 'button';
+    parent.append(node);
+    return node;
+  }
+  function rect(parent, box, cls){
+    const style = el(parent,'div','',cls).style;
+    Object.assign(style,{left:box.x+'%',top:box.y+'%',width:box.w+'%',height:box.h+'%'});
+  }
+  function guides(value){
+    zone = value;
+    root.querySelectorAll('[data-zone]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.zone === zone)));
+    const layer = $('.pq-zones'); layer.replaceChildren();
+    for (const z of zones[zone] || []) rect(layer,{x:z.l/10.8,y:z.t/19.2,w:z.w/10.8,h:z.h/19.2});
+  }
+  function boxes(){
+    const layer = $('.pq-boxes'); layer.replaceChildren();
+    for (const note of all()) if (note.box && note.second === index/10) rect(layer,note.box);
+    if (pending) rect(layer,pending,'pq-pending');
+    $('.pq-clear').hidden = !pending;
+  }
+  function paint(i){
+    index = Math.max(0,Math.min(last,i));
+    sheet.style.left = -100*(index%cols)+'%';
+    sheet.style.top = -100*Math.floor(index/cols)+'%';
+    $('output').textContent = `${fmt(index/10)} / ${fmt(duration)}`;
+    $('.pq-add').textContent = 'Add · '+fmt(index/10);
+    slider.value = String(index);
+    slider.setAttribute('aria-valuetext',fmt(index/10));
+    $('.pq-fill').style.width = $('.pq-head').style.left = position(index);
+    for (const row of notes.children) row.classList.toggle('pq-active',row.dataset.frame === String(index));
+    boxes();
+  }
+  function list(){
+    notes.replaceChildren(); marks.replaceChildren();
+    const items = all();
+    if (!items.length) el(notes,'div','No notes yet.','pq-empty');
+    for (const note of items){
+      const row = el(notes,'div','','pq-note');
+      const jump = el(row,'button','','pq-jump');
+      const timed = Number.isFinite(note.second);
+      const title = timed ? fmt(note.second) : 'Whole video';
+      if (timed){
+        const at = frame(note.second);
+        row.dataset.frame = String(at);
+        const marker = el(marks,'i'); marker.style.left = position(at); marker.title = title;
+        jump.onclick = () => seek(at);
+      } else jump.disabled = true;
+      el(jump,'span',[title,note.box && 'Box',note.state?.replaceAll('_',' ')].filter(Boolean).join(' · '),'pq-time');
+      el(jump,'span',note.text);
+      if (note.reply) el(jump,'small',note.reply);
+      if (!note.id) {
+        el(row,'button','Remove').onclick = () => { comments = comments.filter(c => c !== note); refresh(); };
+      } else if (note.state === 'implemented') {
+        for (const [label,state] of [['Fits','accepted'],['Does not fit','rejected']]){
+          const button = el(row,'button',label);
+          const on = fixes.some(f => f.id === note.id && f.state === state);
+          button.setAttribute('aria-pressed',String(on));
+          button.onclick = () => {
+            fixes = fixes.filter(f => f.id !== note.id);
+            if (!on) fixes.push({id:note.id,state});
+            refresh();
+          };
+        }
+      }
+    }
+  }
+  function refresh(){
+    list(); paint(index);
+    root.querySelectorAll('[data-rating]').forEach(b => { b.checked = +b.value === rating; });
+    stage();
+  }
+  function restore(value){
+    if (!value || JSON.stringify(value.reference) !== JSON.stringify(reference)) return;
+    stop(); rating = value.rating; comments = value.comments; fixes = value.fixes; pending = value.pending;
+    input.value = value.draft?.text || ''; index = value.index; guides(value.zone); refresh();
+  }
+  function add(){
+    const note = draft(); if (!note) { input.focus(); return; }
+    comments = [...comments,note]; input.value = ''; pending = null; refresh();
+  }
+  function stop(){ clearInterval(timer); timer = null; play.textContent = 'Play'; }
+  function seek(i){
+    stop();
+    if (i !== index && draft()) add();
+    if (draft()) { paint(index); return; }
+    pending = null; paint(i); stage();
+  }
+  function toggle(){
+    if (draft()) add();
+    if (timer) { stop(); stage(); return; }
+    seek(index === last ? 0 : index);
+    if (draft()) return;
+    play.textContent = 'Pause';
+    const start = performance.now(), initial = index;
+    timer = setInterval(() => {
+      const i = initial + Math.floor((performance.now()-start)/100);
+      if (i > last){ paint(last); stop(); stage(); } else paint(i);
+    },100);
+  }
+  play.onclick = toggle;
+  $('.pq-back').onclick = () => seek(index-1);
+  $('.pq-next').onclick = () => seek(index+1);
+  phone.onkeydown = event => {
+    if (event.key === ' ') toggle();
+    else if (event.key === 'ArrowLeft') seek(index-1);
+    else if (event.key === 'ArrowRight') seek(index+1);
+    else return;
+    event.preventDefault();
+  };
+  slider.max = String(last);
+  slider.onpointerdown = stop;
+  slider.oninput = () => seek(+slider.value);
+  for (let k=0;k<=4;k++) el($('.pq-scale'),'span',fmt(Math.round(last*k/4)/10));
+  $('.pq-add').onclick = add;
+  input.onfocus = stop;
+  input.oninput = () => { stop(); stage(); };
+  input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing){ event.preventDefault(); add(); } };
+  $('.pq-clear').onclick = () => { pending = null; boxes(); stage(); };
+  root.querySelectorAll('[data-zone]').forEach(b => b.onclick = () => { guides(b.dataset.zone); stage(); });
+  $('.pq-rating').onchange = event => {
+    // The host dispatches change on every radio when restoring a group.
+    if (event.target.checked) { rating = +event.target.value; refresh(); }
+  };
+  const point = event => {
+    const r = draw.getBoundingClientRect();
+    const pct = n => +Math.min(100, Math.max(0,100*n)).toFixed(1);
+    return { x:pct((event.clientX-r.left)/r.width), y:pct((event.clientY-r.top)/r.height) };
+  };
+  draw.onpointerdown = event => {
+    if (!event.isPrimary) return;
+    event.preventDefault(); drag = {...point(event), playing:!!timer}; stop();
+    phone.focus({preventScroll:true}); draw.setPointerCapture(event.pointerId);
+  };
+  draw.onpointermove = event => {
+    if (!drag || !event.isPrimary) return;
+    const p = point(event);
+    pending = { x:Math.min(drag.x,p.x),y:Math.min(drag.y,p.y),w:+Math.abs(drag.x-p.x).toFixed(1),h:+Math.abs(drag.y-p.y).toFixed(1) };
+    boxes();
+  };
+  draw.onpointerup = event => {
+    if (!drag || !event.isPrimary) return;
+    const {playing} = drag; drag = null;
+    if (pending?.w >= 2 && pending.h >= 2) input.focus({preventScroll:true});
+    else { pending = null; if (!playing) toggle(); }
+    boxes(); stage();
+  };
+  draw.onpointercancel = () => { drag = pending = null; boxes(); stage(); };
+  const theme = value => root.toggleAttribute('data-dark',value === 'dark');
+  theme(window.inf?.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  window.inf?.onTheme?.(theme);
+  refresh();
+  // The original and its confirmation follow the figure in the document. Register restore
+  // synchronously above, but only reveal the controls once those fields and the frames exist.
+  async function activate(){
+    try { await sheet.decode(); }
+    catch { return; }
+    $('.pq-fallback').hidden = true;
+    document.querySelectorAll('[data-pq-live]').forEach(node => { node.hidden = false; });
+    interactive = true;
+    stage();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',activate,{once:true});
+  else activate();
+})();
+</script>
+</figure>
+
+    <div data-pq-live hidden><details class="pq-original"><summary>Watch the original MP4 · with sound · opens the large viewer</summary>
+    <figure data-inf-demo="app-frame://media/studio-22934505a1c6d4ea6afe2432ad98e904.mp4"><img src="app-frame://images/studio-0aabef9fb9f20256767a2d24f86494ec.png" alt="At 8.4 seconds the slideshow shows a proposal on a lawn and the caption ‘Direkt ab in die Live-Slideshow.’">
+    <figcaption>16.8 s · 9.5 MiB · SHA-256 <code>6e4f8deae8d6</code></figcaption></figure></details>
+    <fieldset data-inf-options-only><legend>For approval only</legend><label><input type="checkbox" data-pq-watched required name="watched-e3d7d186eac82d241d1d49bbf4319a3e1fa321c7e57b81d110154503650376ad" value="yes"> I reviewed this original MP4 · <code>6e4f8deae8d6</code></label><p data-pq-block hidden>Send changes to return your notes or rejected fixes.</p></fieldset></div>

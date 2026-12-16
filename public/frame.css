@@ -1,0 +1,25 @@
+/*
+ * A card body in its sealed frame (src/frame.ts). The frame is as tall as its body, which the
+ * bridge reports, so the page scrolls it, never the frame. Sizes follow public/app.css's .body.
+ */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; background: transparent; overflow-y: hidden; }
+body { color: var(--fg-2); overflow-wrap: break-word; }
+.body {
+  --text-xs: 12.57px; --text-sm: 14.29px; --text-base: 16px; --text-md: 18.29px; --text-lg: 22.86px;
+  position: relative; overflow-x: auto; padding: 1px;
+}
+html[data-compact] .body { --text-xs: 11px; --text-sm: 12.5px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; }
+.body svg { --text-xs: 11px; --text-sm: 12.5px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; font-size: 12.5px; max-width: 100%; height: auto; }
+.body > :first-child { margin-top: 0; }
+.body > :last-child { margin-bottom: 0; }
+.body img, .body video { max-width: 100%; height: auto; }
+.body .written { display: block; width: 100%; margin: 0 0 8px; }
+/* A demo before its recording is asked for: the poster with one button over it. */
+.body .axr-demo { position: relative; display: inline-block; max-width: 100%; }
+.body .axr-demo > button {
+  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); min-height: 44px; padding: 0 18px;
+  border: 0; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font: 15px var(--font-ui); cursor: pointer;
+}
+.body video { display: block; background: #000; border-radius: var(--radius-m); }

@@ -64,6 +64,7 @@ export function withMemory(axi: Axi, live: { watching(): boolean; tap(listener: 
     },
     board: () => (live.watching() ? board.get() : axi.board()),
     act: changing(axi.act),
+    actWith: changing(axi.actWith),
     noteDone: changing(axi.noteDone),
     reply: changing(axi.reply),
     replyWithAttached: changing(axi.replyWithAttached),

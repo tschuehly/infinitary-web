@@ -15,6 +15,11 @@ export type Action = {
   effect?: { kind?: string; target?: string };
 };
 
+/** One answer of a footer press, in the shape of Infinitary's `cardAnswerSchema` (src/shared/cardAnswers.ts). */
+export type CardAnswer = { name: string; values: string[]; changed: boolean; json?: true; written?: string };
+
+export type MediaPiece = { contentType: string; size: number; data: string };
+
 export type CardFile = { id: string; name: string; bytes: number; sha256: string };
 type FilePiece = Omit<CardFile, "id"> & { offset: number; data: string };
 
@@ -252,6 +257,31 @@ export function axi(command: string) {
     },
     picture(name: string): Promise<{ contentType: string; data: string }> {
       return api("inf:cards:picture", name);
+    },
+    /** One piece of a recording the card names; Infinitary answers at most 1,048,576 bytes a call. */
+    async media(name: string, offset: number, length: number, signal?: AbortSignal): Promise<MediaPiece> {
+      // Without --string the command parses each argument as JSON, including the numbers.
+      const args = [name, offset, length].map((value) => JSON.stringify(value));
+      return (await run<{ value: MediaPiece }>(["api", "inf:cards:media", "--json", "--", ...args], signal)).value;
+    },
+    typeface(name: string): Promise<{ contentType: string; data: string }> {
+      return api("inf:cards:typeface", name);
+    },
+    /**
+     * A footer press that carries a card's staged settings, which `card act --answer` refuses as no question
+     * of the body. The core answers a stale offer with `refusal` rather than an error, as `card act` reads it.
+     */
+    async actWith(id: string, action: string, version: Submission, answers: CardAnswer[], reading: "fresh" | "fallback"): Promise<{ window?: string }> {
+      const result = await send<{ effect?: { target?: string }; refusal?: string } | null>("inf:cards:act", [
+        id,
+        action,
+        "chrome",
+        answers.length ? { answers } : null,
+        { id: `web-${crypto.randomUUID()}`, ...version, reading },
+      ]);
+      if (result?.refusal) throw new AxiFailure(result.refusal, "REFUSED");
+      const target = result?.effect?.target;
+      return target ? { window: `This button opens ${target} in Infinitary's window; open it there.` } : {};
     },
     act(id: string, action: string, version: string, answers: [string, string][]): Promise<{ window?: string }> {
       const flags = answers.flatMap(([name, value]) => ["--answer", `${name}=${value}`]);

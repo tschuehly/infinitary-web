@@ -362,8 +362,10 @@ function showWritten(body) {
 function answers(body) {
   const groups = new Map();
   for (const control of body.querySelectorAll("input[name], select[name], textarea[name]")) {
+    // A control the person cannot reach is no question, as Infinitary's bridge reads it.
+    if (control.closest("[hidden], [inert]")) continue;
     const name = control.getAttribute("name");
-    const group = groups.get(name) ?? { values: [], box: false, required: false, first: control };
+    const group = groups.get(name) ?? { name, values: [], box: false, required: false, first: control };
     groups.set(name, group);
     group.required ||= control.required;
     if (control.type === "checkbox" || control.type === "radio") {
@@ -374,9 +376,15 @@ function answers(body) {
       group.values.push(writtenFor(control).value.trim());
     } else group.values.push(control.value.trim());
   }
+  return summarize([...groups.values()]);
+}
+
+/** Each question's answer as a pair a press sends, and the required ones still unanswered. */
+function summarize(groups) {
   const pairs = [];
   const missing = [];
-  for (const [name, group] of groups) {
+  for (const group of groups) {
+    const { name } = group;
     const values = group.values.filter(Boolean);
     if (group.required && values.length === 0) missing.push(name);
     for (const value of values) pairs.push([name, value]);
@@ -384,12 +392,21 @@ function answers(body) {
     if (group.box && values.length === 0) pairs.push([name, ""]);
     group.answered = values.length > 0;
   }
-  return { pairs, missing, groups: [...groups.values()] };
+  return { pairs, missing, groups };
+}
+/** A framed body's questions are read in its frame and sent here; a staged setting counts as one answered question. */
+function answersOf(card) {
+  const frame = frameOf(card);
+  if (!frame) return answers(card.querySelector(".body"));
+  const reading = frames.get(frame)?.reading;
+  const read = summarize((reading?.fields ?? []).map((group) => ({ ...group, values: [...group.values] })));
+  for (const [name] of reading?.staged ?? []) read.groups.push({ name, answered: true, staged: true });
+  return read;
 }
 
 /** The default button waits while a required question lacks an answer; the stepper counts picks. */
 function drawFooter(card) {
-  const { missing, groups } = answers(card.querySelector(".body"));
+  const { missing, groups } = answersOf(card);
   card.querySelector("[data-axr-default]")?.classList.toggle("wait", missing.length > 0);
   const stepper = card.querySelector(".stepper");
   stepper.hidden = !groups.length;
@@ -400,9 +417,11 @@ function drawFooter(card) {
 }
 
 function step(card, by) {
-  const { groups } = answers(card.querySelector(".body"));
+  const { groups } = answersOf(card);
   const at = (Number(card.dataset.step ?? (by > 0 ? -1 : 0)) + by + groups.length) % groups.length;
   card.dataset.step = at;
+  const frame = frameOf(card);
+  if (frame) return frame.contentWindow?.postMessage({ type: "step", at }, "*");
   const control = groups[at].first;
   for (let node = control.parentElement; node; node = node.parentElement)
     if (node.tagName === "DETAILS") node.open = true;
@@ -410,6 +429,184 @@ function step(card, by) {
   control.focus({ preventScroll: true });
 }
 
+/* ---------- a body that runs its own code, in its sealed frame (public/frame.js) ---------- */
+
+const frameOf = (card) => card?.querySelector(":scope .body.framed > iframe") ?? undefined;
+/** Per frame: whether its bridge said ready, its last reading, and what waits on it. */
+const frames = new WeakMap();
+const MEDIA_FILE = /^[A-Za-z0-9_][A-Za-z0-9_-]*\.(mp4|gif|m4a|mp3|wav)$/;
+const pageTheme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+const compactText = () => media("(min-width: 1024px) and (hover: hover) and (pointer: fine)");
+const toFrame = (frame, message) => frame.contentWindow?.postMessage(message, "*");
+
+/**
+ * Made here rather than drawn by the server, so its address carries the device's theme and text size.
+ * Moving the frame in the page loads its document again; the bridge then gets its picks back.
+ */
+function startFrame(card, restore) {
+  const body = card.querySelector(".body.framed");
+  if (!body || frameOf(card)) return;
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.setAttribute("allow", "autoplay; fullscreen");
+  frame.title = card.querySelector("h1")?.textContent ?? "Card";
+  // Each document the frame loads, a reload after the frame moved included, says ready before anything else.
+  const state = { ready: false, reading: restore, waiting: new Map(), typing: false, loads: 0, readies: 0, returns: 0 };
+  frames.set(frame, state);
+  const address = `${body.dataset.axrFrame}&theme=${pageTheme()}${compactText() ? "&text=compact" : ""}`;
+  frame.addEventListener("load", () => {
+    const loads = ++state.loads;
+    // A sandboxed document may still send its own frame to another address, which no browser lets the card's
+    // bridge cancel. A document that never says ready is not the card's: the card's own comes back, with its picks.
+    setTimeout(() => {
+      if (state.loads !== loads || state.readies >= loads || state.returns >= 3 || !frame.isConnected) return;
+      state.returns += 1;
+      state.ready = false;
+      state.loads = state.readies = 0;
+      frame.src = address;
+    }, 1500);
+  });
+  frame.src = address;
+  body.append(frame);
+}
+
+let collecting = 0;
+/** A fresh reading of the frame's questions, or its last one when the frame does not answer within a second. */
+function collect(frame) {
+  const state = frames.get(frame);
+  if (!state?.ready) return Promise.resolve({ reading: state?.reading, how: "fallback" });
+  const id = `collect-${++collecting}`;
+  return new Promise((resolve) => {
+    const late = setTimeout(() => {
+      state.waiting.delete(id);
+      resolve({ reading: state.reading, how: "fallback" });
+    }, 1000);
+    state.waiting.set(id, (reading) => {
+      clearTimeout(late);
+      resolve({ reading, how: "fresh" });
+    });
+    toFrame(frame, { type: "collect", id });
+  });
+}
+
+const strings = (list) => Array.isArray(list) && list.every((one) => typeof one === "string");
+/** Only the shape the page reads is kept from what a frame says. */
+function readingFrom(data) {
+  const fields = Array.isArray(data.fields) ? data.fields.slice(0, 500).filter((group) =>
+    group && typeof group.name === "string" && strings(group.values)).map((group) =>
+    ({ name: group.name, values: group.values.slice(0, 100), box: group.box === true, required: group.required === true })) : [];
+  const staged = Array.isArray(data.staged) ? data.staged.slice(0, 100).filter((one) => strings(one) && one.length === 2) : [];
+  const picks = Array.isArray(data.picks) ? data.picks.slice(0, 500).filter((pick) => pick && typeof pick === "object" && typeof pick.name === "string") : [];
+  const recordings = Array.isArray(data.recordings) ? data.recordings.slice(0, 20).filter((one) =>
+    one && typeof one.name === "string" && MEDIA_FILE.test(one.name) && typeof one.label === "string").map((one) =>
+    ({ name: one.name, label: one.label.slice(0, 300), sound: one.sound === true, shown: one.shown !== false })) : undefined;
+  return { fields, staged, picks, recordings };
+}
+
+/**
+ * A recording the card carries but keeps hidden plays here, on the page, from the card's media route: so a
+ * card whose script never starts, or never reveals its player, still lets the person watch what it names.
+ */
+function drawRecordings(card, recordings) {
+  const body = card.querySelector(".body.framed");
+  if (!body || !recordings) return;
+  let shelf = body.querySelector(":scope > .frame-recordings");
+  const hidden = recordings.filter((one) => !one.shown);
+  const names = hidden.map((one) => one.name).join("/");
+  if ((shelf?.dataset.names ?? "") === names) return;
+  shelf?.remove();
+  if (!hidden.length) return;
+  shelf = el("div", "frame-recordings");
+  shelf.dataset.names = names;
+  for (const one of hidden) {
+    const source = `/cards/${encodeURIComponent(card.dataset.axrId)}/media/${one.name}`;
+    const kind = one.name.split(".").pop();
+    let player;
+    if (kind === "gif") {
+      player = document.createElement("img");
+      player.alt = one.label;
+    } else {
+      player = document.createElement(kind === "mp4" ? "video" : "audio");
+      player.controls = true;
+      player.preload = "metadata";
+      player.setAttribute("playsinline", "");
+      player.muted = kind === "mp4" && !one.sound;
+      if (one.label) player.setAttribute("aria-label", one.label);
+    }
+    player.src = source;
+    shelf.append(el("figure", "", player, ...(one.label ? [el("figcaption", "", one.label)] : [])));
+  }
+  body.append(shelf);
+}
+
+/** A displaced framed card's draft names its picks and settings, since its frame closes with it. */
+function framedPicks(reading) {
+  const list = el("ul", "draft-picks");
+  for (const group of reading?.fields ?? []) {
+    const values = group.values.filter(Boolean);
+    if (values.length) list.append(el("li", "", `${group.name}: ${values.join(", ")}`));
+  }
+  for (const [name] of reading?.staged ?? []) list.append(el("li", "", `${name}: settings made in the card`));
+  return el("div", "body", list);
+}
+
+function themeFrames() {
+  for (const frame of document.querySelectorAll(".body.framed > iframe"))
+    if (frames.get(frame)?.ready) toFrame(frame, { type: "theme", theme: pageTheme(), compact: compactText() });
+}
+
+/** Messages count only from a frame this page made for a card; nothing a frame says presses a choice. */
+function frameMessage(event) {
+  const data = event.data;
+  if (!data || typeof data !== "object" || data.axrFrame !== 1 || typeof data.type !== "string") return;
+  const frame = [...document.querySelectorAll(".body.framed > iframe")].find((one) => one.contentWindow === event.source);
+  const state = frame && frames.get(frame);
+  const card = frame?.closest(".card");
+  if (!state || !card) return;
+  if (data.type === "ready") {
+    state.ready = true;
+    state.readies += 1;
+    toFrame(frame, { type: "theme", theme: pageTheme(), compact: compactText() });
+    if (state.reading?.picks?.length || state.reading?.staged?.length)
+      toFrame(frame, { type: "restore", picks: state.reading.picks ?? [], staged: state.reading.staged ?? [] });
+    return;
+  }
+  if (!state.ready) return;
+  if (data.type === "height") {
+    const px = Number(data.px);
+    if (Number.isFinite(px)) frame.style.height = `${Math.max(0, Math.min(Math.ceil(px), 100000))}px`;
+  } else if (data.type === "answers") {
+    state.reading = readingFrom(data);
+    drawFooter(card);
+    drawRecordings(card, state.reading.recordings);
+  } else if (data.type === "collected") {
+    const reading = readingFrom(data);
+    state.reading = reading;
+    state.waiting.get(data.id)?.(reading);
+    state.waiting.delete(data.id);
+  } else if (data.type === "touched") touched.add(card.dataset.axrId);
+  else if (data.type === "focus") state.typing = data.typing === true;
+  else if (data.type === "link" && typeof data.href === "string") {
+    let url;
+    try { url = new URL(data.href); } catch { return; }
+    if (url.protocol === "https:" && !url.username && !url.password) window.open(url.href, "_blank", "noopener,noreferrer");
+  } else if (data.type === "action" && typeof data.id === "string") {
+    // As on the Mac, a script never presses: a choice with an effect is not even pointed at.
+    const button = [...card.querySelectorAll(".actions [data-axr-act]")].find((one) => one.dataset.axrAct === data.id);
+    if (!button || button.hidden || button.hasAttribute("data-axr-effect")) return;
+    button.classList.add("pointed");
+    setTimeout(() => button.classList.remove("pointed"), 1600);
+  } else if (data.type === "draft" && typeof data.words === "string") {
+    const reply = card.querySelector("[data-axr-reply]");
+    if (!reply) return;
+    reply.querySelector("textarea").value = data.words.slice(0, 20000);
+    grow(reply);
+  } else if (data.type === "media" && typeof data.name === "string" && MEDIA_FILE.test(data.name)) {
+    get(`/cards/${encodeURIComponent(card.dataset.axrId)}/media/${data.name}`)
+      .then((answer) => answer.blob())
+      .then((blob) => toFrame(frame, { type: "media", name: data.name, blob }), () => toFrame(frame, { type: "media", name: data.name }));
+  }
+}
 /* ---------- the pager ---------- */
 
 let stage = null;
@@ -445,7 +642,8 @@ function keepDraft(card, keepPicks) {
   const body = keepPicks && touched.has(card.dataset.axrId) && card.querySelector(".body");
   if (!hasReply && !body) return;
   const draft = el("details", "saved-draft", el("summary", "", `Draft: ${card.querySelector("h1").textContent}`));
-  if (body) {
+  if (body && frameOf(card)) draft.append(framedPicks(frames.get(frameOf(card))?.reading));
+  else if (body) {
     for (const control of body.querySelectorAll("button, .downloads")) control.remove();
     draft.append(body);
   }
@@ -485,6 +683,7 @@ function wireBody(body) {
 function adopt(card) {
   cards.set(card.dataset.axrId, card);
   localTimes(card.querySelector(".thread-list"));
+  startFrame(card);
   wireBody(card.querySelector(".body"));
   showWritten(card.querySelector(".body"));
   drawFooter(card);
@@ -545,7 +744,8 @@ function scrollsOf(card) {
 /** A text field in the body that has the cursor: a redraw there would pull the words from under it. */
 const typingInBody = (card) =>
   card.contains(document.activeElement) && card.querySelector(".body").contains(document.activeElement) &&
-  document.activeElement.matches("input:not([type=checkbox], [type=radio]), textarea");
+  (document.activeElement.matches("input:not([type=checkbox], [type=radio]), textarea") ||
+    (document.activeElement === frameOf(card) && frames.get(frameOf(card))?.typing === true));
 
 /** Within one opening, keep the reply nodes for their attachments and caret, and carry picks by question name. */
 function redraw(card, fresh) {
@@ -556,7 +756,10 @@ function redraw(card, fresh) {
     adopt(fresh);
     return fresh;
   }
-  const picks = picksOf(card.querySelector(".body"));
+  const oldFrame = frameOf(card);
+  // A framed body's picks and settings were read in its frame; a cleaned one's are read here.
+  const carried = oldFrame ? frames.get(oldFrame)?.reading : { picks: picksOf(card.querySelector(".body")), staged: [] };
+  const picks = carried?.picks ?? [];
   const oldBody = card.querySelector(".body");
   const scrolls = scrollsOf(card);
   card.dataset.axrVersion = fresh.dataset.axrVersion;
@@ -582,7 +785,8 @@ function redraw(card, fresh) {
     if (card.contains(reply)) reply.remove();
   }
   wireBody(freshBody);
-  putPicks(freshBody, picks);
+  if (freshBody.matches(".framed")) startFrame(card, carried);
+  else putPicks(freshBody, picks);
   showWritten(freshBody);
   applyKey(card);
   drawFooter(card);
@@ -1049,26 +1253,30 @@ function showPill(id) {
 
 async function press(card, button) {
   if (off || card.dataset.pressing || card !== current() || !onStage(card) || versionIn(shown) !== card.dataset.axrVersion) return;
-  const reply = card.querySelector("[data-axr-reply]");
-  const body = card.querySelector(".body");
-  const done = button.hasAttribute("data-axr-done");
-  const { pairs, missing } = answers(body);
-  if (button.hasAttribute("data-axr-default") && missing.length) {
-    // A phone's thread sheet covers the questions: put it away so they show.
-    if (sheetOpen(card)) setThread(card, "closed");
-    return say(`${MISSING} ${missing.join(", ")}`);
-  }
-  if (reply && attachedTo(reply).length) return say("Send your files first: a press carries words only.");
-  if (button.matches(".danger, .declines") && !confirm(`${button.textContent}?`)) return;
-  const words = textOf(reply);
-  if (words) pairs.push(["anything_else", words]);
   card.dataset.pressing = "yes";
-  const id = card.dataset.axrId;
-  const path = `/cards/${encodeURIComponent(id)}`;
   try {
+    const reply = card.querySelector("[data-axr-reply]");
+    const done = button.hasAttribute("data-axr-done");
+    const frame = frameOf(card);
+    // A framed body is read afresh at the tap, so a field its script just filled is sent as it is now.
+    const collected = frame ? await collect(frame) : undefined;
+    if (frame && (card !== current() || !onStage(card) || versionIn(shown) !== card.dataset.axrVersion)) return;
+    const { pairs, missing } = frame ? summarize(collected.reading?.fields ?? []) : answers(card.querySelector(".body"));
+    if (button.hasAttribute("data-axr-default") && missing.length) {
+      // A phone's thread sheet covers the questions: put it away so they show.
+      if (sheetOpen(card)) setThread(card, "closed");
+      return say(`${MISSING} ${missing.join(", ")}`);
+    }
+    if (reply && attachedTo(reply).length) return say("Send your files first: a press carries words only.");
+    if (button.matches(".danger, .declines") && !confirm(`${button.textContent}?`)) return;
+    const words = textOf(reply);
+    if (words) pairs.push(["anything_else", words]);
+    const id = card.dataset.axrId;
+    const path = `/cards/${encodeURIComponent(id)}`;
+    const settings = frame ? { staged: collected.reading?.staged ?? [], reading: collected.how } : {};
     const answer = done
       ? await submit(`${path}/done`, { version: card.dataset.axrVersion, text: words }, id)
-      : await submit(`${path}/act`, { action: button.dataset.axrAct, version: card.dataset.axrVersion, answers: pairs }, id);
+      : await submit(`${path}/act`, { action: button.dataset.axrAct, version: card.dataset.axrVersion, answers: pairs, ...settings }, id);
     if (!answer) return;
     say(answer.window ?? `Pressed: ${button.textContent}`, true);
     cards.delete(id);
@@ -1658,6 +1866,7 @@ if (root) {
   wireCardSwipes(document.querySelector('[data-view="home"]'));
   if (!stage) setReach(CLOSED);
   returnToPlace().catch(readFailed);
+  window.addEventListener("message", frameMessage);
   window.addEventListener("popstate", () => openTab(["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname) ? location.pathname.slice(1) : "home", false));
   if (["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname)) openTab(location.pathname.slice(1), false);
   // The cursor left a body field: a revision it held back draws now.
@@ -1753,6 +1962,7 @@ if (root) {
       try { localStorage.setItem("axr-theme", next); } catch {}
       button.setAttribute("aria-label", next === "light" ? "Switch to dark mode" : "Switch to light mode");
       for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = next === "light" ? "#eef1f7" : "#05070d";
+      themeFrames();
       return;
     }
     if (button.id === "axr-talk-open") return openConversation();

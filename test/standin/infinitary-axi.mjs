@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Stands in for infinitary-axi, which refuses any program of a crew. Its verbs,
 // answers and refusals follow Infinitary 0.8.15's src/core/axi/captainCommands.ts
-// and the launcher in resources' axi-bin.
+// and the launcher in resources' axi-bin; inf:cards:act, inf:cards:media and
+// inf:cards:typeface follow Infinitary 0.8.19's docs/contract.json.
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
 const file = process.env.STANDIN_STATE;
@@ -121,6 +122,31 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   if (bytes.length !== entry.bytes) fail("The kept copy changed.", "REFUSED");
   answer({ name: entry.name, bytes: entry.bytes, sha256: entry.sha256, offset,
     data: bytes.subarray(offset, offset + 1024 * 1024).toString("base64") });
+} else if (noun === "api" && verb === "inf:cards:media") {
+  // A piece of at most 1,048,576 bytes of a minted recording, and the whole file's size.
+  const [name, offset, length] = positional.slice(2).map((arg) => JSON.parse(arg));
+  const entry = state.media?.[name];
+  if (!entry || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0 || length > 1024 * 1024)
+    fail("No card recording has that name.", "REFUSED");
+  const bytes = readFileSync(entry.path);
+  answer({ contentType: entry.contentType, size: bytes.length, data: bytes.subarray(offset, offset + length).toString("base64") });
+} else if (noun === "api" && verb === "inf:cards:typeface") {
+  const typeface = state.typefaces?.[id];
+  if (!typeface) fail("No card typeface has that name.", "REFUSED");
+  answer(typeface);
+} else if (noun === "api" && verb === "inf:cards:act") {
+  // [card, action, "chrome", { answers } | null, submission]: a stale offer is answered as a refusal, as the core does.
+  const [cardId, action, source, value, submission] = input();
+  const card = find(cardId);
+  const button = card.actions.find((one) => one.id === action);
+  if (!button || source !== "chrome") fail(`Card ${cardId} has no button ${action}`, "VALIDATION_ERROR", 2);
+  if (submission?.offerId !== card.offerId || submission?.lifecycleId !== card.lifecycleId) {
+    answer({ refusal: "This card changed since you read it." });
+    process.exit(0);
+  }
+  state.cards = state.cards.filter((one) => one !== card);
+  changed();
+  answer(button.effect?.target ? { effect: { kind: "open", target: button.effect.target } } : {});
 } else if (noun === "api" && verb === "inf:cards:picture") {
   const picture = state.pictures?.[id];
   if (!picture) fail("No card picture has that name.", "REFUSED");

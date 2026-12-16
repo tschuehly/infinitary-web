@@ -1,6 +1,7 @@
 import { type Card, type Reply, type Round, type LastTurn, type TaskLine, type FeedLine, type TaskRecord, type Quota, versionOf } from "./axi.ts";
 import type { AdminRequest } from "./admin.ts";
-import { cleanBody, isLivePreview } from "./clean.ts";
+import { cleanBody } from "./clean.ts";
+import { isFramed } from "./frame.ts";
 import { cardDownloads, type Download, downloadId } from "./downloads.ts";
 
 export function escape(text: string): string {
@@ -145,7 +146,9 @@ function footer(card: Card): string {
   const buttons = [...quiet, ...rest.filter((one) => !one.default), ...rest.filter((one) => one.default)].map(
     (action) => {
       const kind = action.danger || action.variant === "danger" ? " danger" : action.default ? " primary" : "";
-      return `<button type="button" class="choice${kind}${action.declines ? " declines" : ""}" data-axr-act="${escape(action.id)}"${action.default ? " data-axr-default" : ""}>${escape(action.label)}</button>`;
+      // A card's own script may point at a button, never at one that opens or changes something outside the card.
+      const effect = action.effect?.kind ? ` data-axr-effect="${escape(action.effect.kind)}"` : "";
+      return `<button type="button" class="choice${kind}${action.declines ? " declines" : ""}" data-axr-act="${escape(action.id)}"${action.default ? " data-axr-default" : ""}${effect}>${escape(action.label)}</button>`;
     },
   );
   if (!card.actions.length && card.noteDone)
@@ -160,6 +163,16 @@ export function kindOf(card: Card): "ended" | "note" | "attention" | "decision" 
   return card.ended ? "ended" : !card.actions.length ? "note" : card.author === "host" ? "attention" : "decision";
 }
 
+/**
+ * A body that runs its own code is drawn by the frame route (src/frame.ts). The page makes the frame
+ * itself (public/app.js startFrame), so its address carries the device's theme and text size.
+ */
+function body(card: Card, files: string): string {
+  if (!isFramed(card.body)) return `<form class="body" autocomplete="off" hx-ignore>${files}${cleanBody(card.body, card.id)}</form>`;
+  const address = `/cards/${encodeURIComponent(card.id)}/frame?v=${encodeURIComponent(versionOf(card))}`;
+  return `<form class="body framed" autocomplete="off" hx-ignore data-axr-frame="${escape(address)}">${files}</form>`;
+}
+
 /** The card: its face (head, title, body, the thread's latest line), the thread column, the reply capsule and footer. */
 export function cardFragment(card: Card, taskKey: string | undefined, replies: Reply[]): string {
   const kind = kindOf(card)[0]!.toUpperCase() + kindOf(card).slice(1);
@@ -169,7 +182,6 @@ export function cardFragment(card: Card, taskKey: string | undefined, replies: R
   const attachments = files.filter((file) => file.kind === "file" && !pictured.has(file.digest));
   const owner = `card/${encodeURIComponent(card.id)}`;
   const notes = [
-    isLivePreview(card.body) ? "Live preview: open it in Infinitary." : "",
     card.attachment ? "This card opens a browser: use Infinitary for it." : "",
     card.actions.some((action) => action.effect?.kind === "merge")
       ? "Checks and holds of this merge show only in Infinitary."
@@ -190,7 +202,7 @@ ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
 </header>
 <h1>${escape(card.title)}</h1>
 ${notes.map((note) => `<p class="note">${note}</p>`).join("")}
-<form class="body" autocomplete="off" hx-ignore>${downloads(owner, attachments)}${cleanBody(card.body)}</form>
+${body(card, downloads(owner, attachments))}
 ${steps(card)}
 ${cue}
 </div>

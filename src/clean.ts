@@ -92,8 +92,43 @@ purify.addHook("afterSanitizeAttributes", (node) => {
     node.remove();
 });
 
-export function cleanBody(html: string): string {
-  return purify.sanitize(inlineDrawingStyles(html), {
+const DEMO = /^app-frame:\/\/media\/([A-Za-z0-9_][A-Za-z0-9_-]*\.(mp4|gif|m4a|mp3|wav))$/;
+
+/**
+ * A demo or sound the Mac minted plays in the browser's own player, its bytes read through the card's
+ * media route a piece at a time (GET /cards/:id/media/:name). The poster stays its first picture.
+ */
+function players(html: string, card: string): string {
+  if (!/data-inf-(demo|sound)/.test(html)) return html;
+  const body = new window.DOMParser().parseFromString(html, "text/html").body;
+  for (const figure of body.querySelectorAll("figure[data-inf-demo], figure[data-inf-sound]")) {
+    const demo = figure.hasAttribute("data-inf-demo");
+    const found = DEMO.exec(figure.getAttribute(demo ? "data-inf-demo" : "data-inf-sound") ?? "");
+    if (!found) continue;
+    const [, name, kind] = found;
+    const source = `/cards/${encodeURIComponent(card)}/media/${name}`;
+    const poster = figure.querySelector(":scope > img");
+    if (kind === "gif") {
+      if (poster) poster.setAttribute("src", source);
+      continue;
+    }
+    const player = body.ownerDocument.createElement(kind === "mp4" ? "video" : "audio");
+    for (const [attribute, value] of [["controls", ""], ["playsinline", ""], ["preload", "none"], ["src", source]])
+      player.setAttribute(attribute, value!);
+    if (kind === "mp4" && figure.getAttribute("data-inf-demo-sound") !== "true") player.setAttribute("muted", "");
+    if (poster) {
+      if (kind === "mp4" && poster.getAttribute("src")?.startsWith("/pictures/")) player.setAttribute("poster", poster.getAttribute("src")!);
+      for (const size of ["width", "height"]) if (poster.getAttribute(size)) player.setAttribute(size, poster.getAttribute(size)!);
+      if (poster.getAttribute("alt")) player.setAttribute("aria-label", poster.getAttribute("alt")!);
+      poster.replaceWith(player);
+    } else figure.prepend(player);
+  }
+  return body.innerHTML;
+}
+
+/** `card` names the card whose own recordings the body may play; without one they keep their posters. */
+export function cleanBody(html: string, card?: string): string {
+  const clean = purify.sanitize(inlineDrawingStyles(html), {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     // Card drawings flow their long labels through foreignObject.
     ADD_TAGS: ["foreignobject"],
@@ -103,10 +138,5 @@ export function cleanBody(html: string): string {
     // Questions may be named "body" or "title", which this guard would strip.
     SANITIZE_DOM: false,
   });
-}
-
-/** A card that runs its own script or canvas is a live preview, which only Infinitary draws. */
-export function isLivePreview(html: string): boolean {
-  const body = new window.DOMParser().parseFromString(html, "text/html").body;
-  return [...body.querySelectorAll("canvas, script, style")].some((one) => !one.closest("figure"));
+  return card ? players(clean, card) : clean;
 }

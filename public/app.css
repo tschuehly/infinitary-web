@@ -123,6 +123,12 @@ a { color: var(--accent); }
 .body > :first-child { margin-top: 0; }
 .body > :last-child { margin-bottom: 0; }
 .body input:not([type="radio"], [type="checkbox"], [type="range"]), .body textarea, .body select { width: 100%; }
+/* A body that runs its own code sits in its sealed frame, as tall as the frame says (public/frame.js). */
+.body.framed > iframe { display: block; width: 100%; height: 0; border: 0; background: transparent; }
+.body video, .body audio { display: block; max-width: 100%; }
+.body video { height: auto; background: #000; border-radius: var(--radius-m); }
+.frame-recordings figure { margin: 12px 0 0; }
+.frame-recordings figcaption { margin-top: 6px; color: var(--fg-3); font-size: var(--text-sm); }
 .body .written { margin: 0 0 8px; }
 /* Rows tall enough for a finger; the side padding is the option's hanging indent. */
 .body label { padding-block: 6px; color: var(--fg-1); }
@@ -239,6 +245,8 @@ a { color: var(--accent); }
 .choice.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: var(--weight-medium); }
 .choice.primary.wait { background: transparent; border-color: var(--line-2); color: var(--fg-3); }
 .choice.danger { border-color: var(--danger); color: var(--danger); }
+/* A framed card's script points at a choice; only the person presses it. */
+.choice.pointed { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card[data-axr-unavailable] :is([data-inf-action], [data-inf-draft], .stepper) { display: none !important; }
 /* Collapsing old choices shortens the page and clamps the scroll before the redraw can save it. */
 .card[data-axr-revising] :is([data-inf-action], .actions .choice) { visibility: hidden; }
