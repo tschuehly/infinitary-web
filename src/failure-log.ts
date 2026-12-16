@@ -6,6 +6,7 @@ import { AxiFailure } from "./axi.ts";
 // template, never the URL, the submitted button id or the body (which may be a file).
 const submissions = new Map([
   ["/cards/:id/act", "press"],
+  ["/cards/:id/keep", "keep"],
   ["/cards/:id/done", "note"],
   ["/cards/:id/reply", "reply"],
   ["/cards/:id/aside", "aside"],

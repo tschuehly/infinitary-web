@@ -130,6 +130,12 @@ a { color: var(--accent); }
 .frame-recordings figure { margin: 12px 0 0; }
 .frame-recordings figcaption { margin-top: 6px; color: var(--fg-3); font-size: var(--text-sm); }
 .body .written { margin: 0 0 8px; }
+.secret-fields { margin: 0 4px 16px; overflow-wrap: anywhere; }
+.secret-fields .field { font-size: 14px; }
+.secret-fields code { color: var(--fg-1); }
+.secret-fields .field input:focus { outline: none; box-shadow: var(--focus-ring); }
+.secret-fields p { margin: 0; font-size: 14px; }
+.actions .keep-refusal { flex: 1 0 100%; margin: 0; color: var(--warn); font-size: 14px; overflow-wrap: anywhere; }
 /* Rows tall enough for a finger; the side padding is the option's hanging indent. */
 .body label { padding-block: 6px; color: var(--fg-1); }
 .body label:has(> input[data-inf-recommended])::after,
@@ -426,6 +432,9 @@ button.tile { cursor: pointer; }
   #axr-stage .face { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #axr-stage .face .body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   #axr-stage .face > :not(.body) { flex: none; }
+  /* A long ask must scroll as one, or the fields can push the reason and the last input out of reach. */
+  #axr-stage .face:has(> [data-axr-secrets]) { overflow-y: auto; }
+  #axr-stage .face:has(> [data-axr-secrets]) .body { flex: none; overflow-y: visible; }
   /* The card's head never scrolls away here, and the stage would offset a sticky pin from its own top. */
   .thread-pin { position: relative; top: auto; }
   #axr-empty { grid-column: 2; grid-row: 4 / 6; }

@@ -5,7 +5,7 @@ It lets a browser act on your cards with your full authority; read [Who gets in]
 
 [Infinitary](https://github.com/infinitary-labs/infinitary-apps) from your phone or another computer, in the look of its iPhone app.
 A small server on the Mac runs `infinitary-axi` and serves a page.
-Every press and message counts as yours, marked From `infinitary-axi`.
+Every press and message counts as yours. Infinitary marks them From `infinitary-axi`, except for a [Save secret](#saving-secrets) sent through its local connection.
 
 ## What the page does
 
@@ -38,10 +38,20 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - With Infinitary closed or the Mac out of reach, changes are off.
 - It follows the device's dark or light setting until you press the half-moon button in the top bar; that choice is kept in the browser on that device.
 
-Browser handoffs and a merge's checks show only in Infinitary. A press on a card that runs its own code goes to Infinitary as its window sends one, through `infinitary-axi api inf:cards:act`; other cards press through `infinitary-axi card act`.
+Browser handoffs and a merge's checks show only in Infinitary. Ordinary presses on cards that run their own code use `infinitary-axi api inf:cards:act`; other ordinary presses use `infinitary-axi card act`.
 Starting or steering tasks, Settings, Panels and notifications are not here.
 
 On Android and desktop browsers that support the Fullscreen API, tap the fullscreen button in the top bar; tap it again to exit. Fullscreen ends when the page reloads. No tailnet or certificate change is required for that button. iPhone Safari does not provide page fullscreen through this button.
+
+### Saving secrets
+
+On Infinitary’s own request to add or replace secrets, enter each value in the masked field below the reason. Check the name, place and any version being replaced. Enter moves to the next field; Enter in the last field presses **Save secret**. Never put a value in a reply. **Don’t save** sends only an ordinary choice, not the masked fields. Unlocking Secrets still happens on the Mac.
+
+Saving works on all three signed-in routes: Tailscale, home Wi-Fi and Cloudflare Access. **Cloudflare terminates HTTPS and can read the value in transit on that route.** Use a trusted direct HTTPS address instead if you want to avoid that. The same access, origin and page checks apply to every save.
+
+The page keeps these fields outside the card body and its frame. The server checks the current host offer, version, one-time pass and field IDs before sending the values only to `inf:secrets:keep` over Infinitary’s pinned TLS 1.3 loopback WebSocket. The service must run as the same Mac user as Infinitary. This uses the internal protocol-16 local door, not `infinitary-axi`. The app never writes the values to a file, log, card answer or draft. The whole save request must fit in 64 KiB.
+
+Success clears the fields. If the Mac refuses a save, check the message beside the buttons and the latest request before trying again. A new offer starts with empty fields. If confirmation is lost, check Secrets on the Mac first; the page never retries a save automatically.
 
 ### Install on Android over home Wi-Fi
 
@@ -168,7 +178,7 @@ For each failed request, the server logs fixed action and reason categories, for
 pnpm check
 ```
 
-Tests run against `test/standin/infinitary-axi.mjs`, since the real command refuses automated agents.
+Tests run against `test/standin/infinitary-axi.mjs`, since the real command refuses automated agents. The Secrets tests use OpenSSL and a disposable loopback WebSocket server, never the installed local door.
 
 ### Phone latency lab (development only)
 

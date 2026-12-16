@@ -54,6 +54,11 @@ async function post(path, data, again = true) {
     throw uncertain();
   }
   const json = await answer.json().catch(() => null);
+  // A protected submission has its own reply shape and is never replayed, even after a restart.
+  if (path.endsWith("/keep")) {
+    if (json?.kept === false || (answer.ok && json?.kept === true)) return json;
+    throw accessFailure(answer) ?? uncertain();
+  }
   // The server rejects an expired key before reading the submission. No other error permits a replay.
   if (answer.status === 403 && json?.code === "STALE_PAGE") {
     if (!again) throw failure("STALE_PAGE", "This page is out of date. Nothing was sent.");
@@ -628,7 +633,7 @@ function onStage(card) {
 function updateControls(card) {
   const available = onStage(card);
   const revised = available && versionIn(card.dataset.axrId) !== card.dataset.axrVersion;
-  for (const control of card.querySelectorAll("[data-axr-aside], [data-axr-reply] .send, [data-axr-reply] .attach, [data-axr-act], [data-axr-done]"))
+  for (const control of card.querySelectorAll("[data-axr-aside], [data-axr-reply] .send, [data-axr-reply] .attach, [data-axr-act], [data-axr-keep], [data-axr-done]"))
     control.hidden = !available;
   // Leave the author's own hidden attributes intact.
   card.toggleAttribute("data-axr-unavailable", !available);
@@ -660,8 +665,15 @@ function keepDraft(card, keepPicks) {
   byId("axr-message").before(draft);
 }
 
+const secretInputs = (card) => [...card.querySelectorAll("input[data-axr-secret]")];
+const hasSecrets = (card) => secretInputs(card).some((field) => field.value);
+function clearSecrets(card) {
+  for (const field of secretInputs(card)) field.value = "";
+}
+
 function retire(id) {
   const card = cards.get(id);
+  clearSecrets(card);
   card.remove();
   keepDraft(card, true);
   cards.delete(id);
@@ -673,7 +685,7 @@ function busyWith(id) {
   const card = cards.get(id);
   if (!card || !onStage(card)) return false;
   const reply = card.querySelector("[data-axr-reply]");
-  return touched.has(id) || Boolean(textOf(reply) || (reply && attachedTo(reply).length)) || card.contains(document.activeElement);
+  return touched.has(id) || hasSecrets(card) || Boolean(textOf(reply) || (reply && attachedTo(reply).length)) || card.contains(document.activeElement);
 }
 
 function wireBody(body) {
@@ -771,12 +783,17 @@ function redraw(card, fresh) {
   for (const note of face.querySelectorAll(":scope > .note")) note.remove();
   const body = face.querySelector(".body");
   body.before(...freshFace.querySelectorAll(":scope > .note"));
-  const steps = face.querySelector(":scope > .steps");
-  steps?.remove();
+  // A new pass can ask for fewer secrets or a different version. Only refusal words survive it.
+  clearSecrets(card);
+  face.querySelector(":scope > [data-axr-secrets]")?.remove();
+  face.querySelector(":scope > .steps")?.remove();
   const freshBody = freshFace.querySelector(".body");
   body.replaceWith(freshBody);
-  freshBody.after(...freshFace.querySelectorAll(":scope > .steps"));
-  card.querySelector(".actions").replaceWith(fresh.querySelector(".actions"));
+  freshBody.after(...freshFace.querySelectorAll(":scope > [data-axr-secrets], :scope > .steps"));
+  const actions = fresh.querySelector(":scope > .actions");
+  const refusal = card.querySelector(":scope > .actions > .keep-refusal");
+  if (refusal) actions.prepend(refusal);
+  card.querySelector(":scope > .actions").replaceWith(actions);
   const reply = card.querySelector("[data-axr-reply]");
   const newReply = fresh.querySelector("[data-axr-reply]");
   if (!reply && newReply) card.querySelector(".actions").before(newReply);
@@ -1251,10 +1268,47 @@ function showPill(id) {
   root.append(pill);
 }
 
+async function saveSecrets(card, button) {
+  const fields = secretInputs(card);
+  const actions = () => card.querySelector(":scope > .actions");
+  actions().querySelector(".keep-refusal")?.remove();
+  const refuse = (words) => {
+    const line = el("p", "keep-refusal", words);
+    line.setAttribute("role", "alert");
+    actions().prepend(line);
+    line.scrollIntoView({ block: "nearest" });
+  };
+  const missing = fields.find((field) => !field.value);
+  if (missing || !fields.length) {
+    if (sheetOpen(card)) setThread(card, "closed");
+    refuse("Fill in each secret before saving.");
+    missing?.focus();
+    return;
+  }
+  for (const field of fields) field.readOnly = true;
+  try {
+    const result = await post(`/cards/${encodeURIComponent(card.dataset.axrId)}/keep`, {
+      pass: button.dataset.axrKeep,
+      version: card.dataset.axrVersion,
+      values: fields.map((field) => ({ field: field.dataset.axrSecret, value: field.value })),
+    });
+    if (result.kept) {
+      for (const field of fields) field.value = "";
+      say(fields.length === 1 ? "Secret saved" : "Secrets saved", true);
+    } else refuse(result.words || "Could not save to Secrets on the Mac.");
+  } catch (error) {
+    refuse(error.message);
+  } finally {
+    for (const field of fields) field.readOnly = false;
+  }
+  await readHome();
+}
+
 async function press(card, button) {
   if (off || card.dataset.pressing || card !== current() || !onStage(card) || versionIn(shown) !== card.dataset.axrVersion) return;
   card.dataset.pressing = "yes";
   try {
+    if (button.hasAttribute("data-axr-keep")) return await saveSecrets(card, button);
     const reply = card.querySelector("[data-axr-reply]");
     const done = button.hasAttribute("data-axr-done");
     const frame = frameOf(card);
@@ -1279,6 +1333,7 @@ async function press(card, button) {
       : await submit(`${path}/act`, { action: button.dataset.axrAct, version: card.dataset.axrVersion, answers: pairs, ...settings }, id);
     if (!answer) return;
     say(answer.window ?? `Pressed: ${button.textContent}`, true);
+    clearSecrets(card);
     cards.delete(id);
     touched.delete(id);
     // The list read below only confirms the move; the person already sees the next card.
@@ -1755,7 +1810,7 @@ function inUse() {
     capsules.some((capsule) => capsule && (textOf(capsule) || attachedTo(capsule).length)) ||
     touched.size > 0 || Boolean(byId("axr-foot").querySelector(".saved-draft")) ||
     pendingTalk.length > 0 ||
-    [...cards.values()].some((card) => card.dataset.pressing || card.contains(document.activeElement) && typingInBody(card)) ||
+    [...cards.values()].some((card) => card.dataset.pressing || hasSecrets(card) || card.contains(document.activeElement) && typingInBody(card)) ||
     (sheet.open && !docked()) ||
     byId("axr-record").open ||
     sheetOpen(cardOpen)
@@ -1880,6 +1935,7 @@ if (root) {
     });
   });
   root.addEventListener("input", (event) => {
+    if (event.target.matches("[data-axr-secret]")) return;
     const capsule = event.target.closest(".capsule");
     if (capsule && event.target.type === "file") return;
     if (capsule) return grow(capsule);
@@ -1890,6 +1946,7 @@ if (root) {
   });
 
   root.addEventListener("change", (event) => {
+    if (event.target.matches("[data-axr-secret]")) return;
     const capsule = event.target.closest(".capsule");
     if (capsule) {
       if (event.target.type !== "file") return;
@@ -1926,6 +1983,15 @@ if (root) {
     }
   }, true);
   root.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing && event.target.matches("[data-axr-secret]")) {
+      event.preventDefault();
+      const card = event.target.closest(".card");
+      const fields = secretInputs(card);
+      const next = fields[fields.indexOf(event.target) + 1];
+      if (next) next.focus();
+      else card.querySelector("[data-axr-keep]")?.click();
+      return;
+    }
     if (view === "home" && !event.target.closest("textarea, input, select")) {
       if (event.key === "Escape" && fromList && !inList()) return switchView();
       if ((event.key === "ArrowDown" || event.key === "ArrowUp") && inList()) {
@@ -2020,7 +2086,7 @@ if (root) {
       }
     } else if (data.axrStep) step(card, Number(data.axrStep));
     else if (data.axrAside !== undefined && onStage(card)) putAside(card.dataset.axrId, true);
-    else if (data.axrAct || data.axrDone !== undefined) press(card, button);
+    else if (data.axrKeep || data.axrAct || data.axrDone !== undefined) press(card, button);
   });
 
   sheet.querySelector(".sheet-body").addEventListener("scroll", () => earlier(), { passive: true });

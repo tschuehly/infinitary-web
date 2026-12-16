@@ -86,6 +86,7 @@ infinitary.supported().catch((failure: Error) => log(failure.message));
 const { app } = createApp({
   axi: infinitary,
   taskRoot: join(homedir(), "Library", "Application Support", "infinitary", "crewmates"),
+  doorFolder: join(homedir(), "Library", "Application Support", "Infinitary", "local-door"),
   lanKey,
   log,
   admin: adminService(adminAddress),

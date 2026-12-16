@@ -2,6 +2,7 @@ import { type Card, type Reply, type Round, type LastTurn, type TaskLine, type F
 import type { AdminRequest } from "./admin.ts";
 import { cleanBody } from "./clean.ts";
 import { isFramed } from "./frame.ts";
+import { isKeep, secretOffer } from "./secrets.ts";
 import { cardDownloads, type Download, downloadId } from "./downloads.ts";
 
 export function escape(text: string): string {
@@ -139,8 +140,20 @@ function steps(card: Card): string {
     .join("")}</ul></section>`;
 }
 
+function secretFields({ fields }: NonNullable<ReturnType<typeof secretOffer>>): string {
+  // Unnamed controls outside the form: neither a card answer nor its frame can collect a value.
+  const inputs = fields.map(({ id, name, place, replaces }, index) => {
+    const where = place ? ` · ${escape(place)}` : "";
+    const replacement = replaces ? ` · replaces version ${replaces.version}` : "";
+    return `<label class="field"><code>${escape(name)}</code>${where}${replacement}
+<input type="password" data-axr-secret="${escape(id)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="${index === fields.length - 1 ? "done" : "next"}" required></label>`;
+  });
+  return `<div class="secret-fields" data-axr-secrets>${inputs.join("\n")}
+<p>Save directly to Secrets on the Mac. Don’t put values in a reply.</p></div>`;
+}
+
 /** The Mac's footer order: quiet choices first, then the others, the default last. */
-function footer(card: Card): string {
+function footer(card: Card, pass?: string): string {
   const quiet = card.actions.filter((action) => action.variant === "ghost");
   const rest = card.actions.filter((action) => action.variant !== "ghost");
   const buttons = [...quiet, ...rest.filter((one) => !one.default), ...rest.filter((one) => one.default)].map(
@@ -148,7 +161,9 @@ function footer(card: Card): string {
       const kind = action.danger || action.variant === "danger" ? " danger" : action.default ? " primary" : "";
       // A card's own script may point at a button, never at one that opens or changes something outside the card.
       const effect = action.effect?.kind ? ` data-axr-effect="${escape(action.effect.kind)}"` : "";
-      return `<button type="button" class="choice${kind}${action.declines ? " declines" : ""}" data-axr-act="${escape(action.id)}"${action.default ? " data-axr-default" : ""}${effect}>${escape(action.label)}</button>`;
+      if (isKeep(action) && action.id !== pass) return "";
+      const target = isKeep(action) ? "data-axr-keep" : "data-axr-act";
+      return `<button type="button" class="choice${kind}${action.declines ? " declines" : ""}" ${target}="${escape(action.id)}"${action.default ? " data-axr-default" : ""}${effect}>${escape(action.label)}</button>`;
     },
   );
   if (!card.actions.length && card.noteDone)
@@ -189,6 +204,7 @@ export function cardFragment(card: Card, taskKey: string | undefined, replies: R
   ].filter(Boolean);
   const width = card.width === "regular" || card.width === "full" ? card.width : "wide";
   const { cue, column } = threadColumn(replies);
+  const offer = secretOffer(card);
   // rest: beside the card on a wide window, behind its latest line on a phone; the page sets open or closed.
   return `<article class="card" data-width="${width}" data-thread="${replies.length ? "rest" : "none"}" data-axr-id="${escape(card.id)}" data-axr-version="${escape(versionOf(card))}">
 <div class="face">
@@ -203,12 +219,13 @@ ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
 <h1>${escape(card.title)}</h1>
 ${notes.map((note) => `<p class="note">${note}</p>`).join("")}
 ${body(card, downloads(owner, attachments))}
+${offer ? secretFields(offer) : ""}
 ${steps(card)}
 ${cue}
 </div>
 ${column}
 ${card.replies === false ? "" : capsule("data-axr-reply", "Reply to this card", "anything to add?")}
-${footer(card)}
+${footer(card, offer?.pass)}
 </article>`;
 }
 

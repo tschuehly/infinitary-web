@@ -23,7 +23,8 @@ export function setUp(
   process.env.STANDIN_STATE = file;
   const logged: string[] = [];
   const { app, token } = createApp({
-    axi: axi(standin), taskRoot: folder, lanKey: key, gate: async (_c, signedIn) => decision(signedIn), code,
+    axi: axi(standin), taskRoot: folder, doorFolder: join(folder, "local-door"),
+    lanKey: key, gate: async (_c, signedIn) => decision(signedIn), code,
     log: (line) => logged.push(line),
   });
   const headers = { host: "mac:8443", origin: "https://mac:8443", "x-axr-token": token };

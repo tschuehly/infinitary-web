@@ -29,7 +29,7 @@ export function remembered<T>(load: () => Promise<T>) {
  * a press forgets the cards it changed. While nothing watches, every read goes
  * through, since nothing would say the memory is old.
  */
-export function withMemory(axi: Axi, live: { watching(): boolean; tap(listener: (event: LiveEvent) => void): () => void }): Axi & { refreshCards: Axi["cards"] } {
+export function withMemory(axi: Axi, live: { watching(): boolean; tap(listener: (event: LiveEvent) => void): () => void }): Axi & { refreshCards: Axi["cards"]; forgetCards: () => void } {
   const cards = remembered(() => axi.cards());
   const list = () => live.watching() ? cards.get() : axi.cards();
   const board = remembered(() => axi.board());
@@ -57,6 +57,8 @@ export function withMemory(axi: Axi, live: { watching(): boolean; tap(listener: 
   return {
     ...axi,
     cards: list,
+    // A keep through the local door can close the card or rotate its pass without a command press.
+    forgetCards: cards.forget,
     // A redirect or a refused reply can send the browser Home before the watch notices a withdrawal.
     refreshCards: () => {
       cards.forget();

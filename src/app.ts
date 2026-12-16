@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
+import { routePath } from "hono/route";
 import { streamSSE } from "hono/streaming";
 import type { Decision } from "./access.ts";
 import { type Admin, signedInAt } from "./admin.ts";
@@ -12,6 +13,8 @@ import { activityFragment, adminFragment, cardFragment, conversationFragment, ho
 import { type Attached, attached } from "./attachments.ts";
 import { cardDownloads, download, downloadId, taskDownloads } from "./downloads.ts";
 import { commandReason, type FailureEnv, logFailures } from "./failure-log.ts";
+import { keepSecrets } from "./door.ts";
+import { isKeep, keepInput } from "./secrets.ts";
 import { liveFeed } from "./live.ts";
 import { withMemory } from "./memory.ts";
 
@@ -138,6 +141,8 @@ export type Options = {
   lanKey: string;
   /** Only the Mac service, never a development preview, can read local report copies. */
   taskRoot?: string;
+  /** Only the Mac service supplies the real local door. Previews never default to it. */
+  doorFolder?: string;
   /** The Mac's admin approval service; without it the Admin tab says it is not reachable. */
   admin?: Admin;
   log?: (line: string) => void;
@@ -161,7 +166,7 @@ export function sameKey(typed: string, key: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = () => {}, code = codeOf() }: Options) {
+export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, admin, log = () => {}, code = codeOf() }: Options) {
   const token = randomBytes(24).toString("base64url");
   // Derived from the key, so a restart keeps devices signed in and a new key signs them out.
   const session = createHmac("sha256", lanKey).update("infinitary-web session").digest("base64url");
@@ -174,8 +179,8 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     (card.awaiting === undefined || card.sentBackAt !== undefined) && card.status !== "streaming";
   const availableCards = async (fresh = false) => (await (fresh ? axi.refreshCards() : axi.cards())).filter(available);
   const app = new Hono<FailureEnv>();
-  /** Which way in each request came, from the gate's decision. */
-  const via = new WeakMap<Request, string>();
+  // A body limit can replace the raw request, but not the context that passed the gate.
+  const via = new WeakMap<Context, string>();
 
   const words = (failure: unknown): { message: string; code: string } => {
     if (!(failure instanceof AxiFailure)) return { message: "infinitary-web failed", code: "FAILED" };
@@ -214,11 +219,13 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     const cookie = getCookie(c, SESSION) ?? "";
     const signedIn = cookie.length === session.length && timingSafeEqual(Buffer.from(cookie), Buffer.from(session));
     const decision = await gate(c, signedIn);
-    if (decision.allow) via.set(c.req.raw, decision.via);
+    if (decision.allow) via.set(c, decision.via);
+    const keeping = c.req.method === "POST" && routePath(c, -1) === "/cards/:id/keep";
     const path = c.req.path;
     const open = path === "/signin" || path === "/app.css" || path === "/app.js" || path === "/manifest.webmanifest" || /^\/icons\/(180|192|512)\.png$/.test(path) || path === "/htmx.js" || path === "/hx-sse.js";
     if (!decision.allow && !(decision.signIn && open)) {
       if (decision.signIn && c.req.method === "GET" && path === "/") return c.redirect("/signin");
+      if (keeping) return c.json({ kept: false, words: "Check your sign-in and network." }, decision.signIn ? 401 : 403);
       return c.text(`Refused: ${decision.reason}.`, decision.signIn ? 401 : 403);
     }
     if (c.req.method !== "GET" && c.req.method !== "HEAD") {
@@ -227,12 +234,14 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
       const host = c.req.header("host") ?? "";
       if (c.req.header("origin") !== `https://${host}`) {
         c.set("failureReason", "origin");
+        if (keeping) return c.json({ kept: false, words: "Refused: another site." }, 403);
         return c.text("Refused: another site.", 403);
       }
       const given =
         c.req.header("x-axr-token") ?? (path === "/signin" ? String((await c.req.parseBody()).token ?? "") : "");
       if (given !== token) {
         c.set("failureReason", "stale-page");
+        if (keeping) return c.json({ kept: false, words: "Reload this page before saving. Nothing was sent to Secrets." }, 403);
         return c.json({ error: "This page is old.", code: "STALE_PAGE" }, 403);
       }
     }
@@ -398,7 +407,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
   app.get("/fragments/admin", async (c) =>
     c.html(
       adminFragment(await adminRequests(), {
-        via: via.get(c.req.raw),
+        via: via.get(c),
         signedInAt: signedInAt(c.req.header("cf-access-jwt-assertion")),
         now: Date.now() / 1000,
         maxAge: ADMIN_TOKEN_SECONDS,
@@ -418,7 +427,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     if (!REQUEST_ID.test(id) || (what !== "approve" && what !== "refuse") || typeof digest !== "string" || !digest)
       return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
     const accessToken = c.req.header("cf-access-jwt-assertion");
-    if (via.get(c.req.raw) !== "cloudflare" || !accessToken || !admin) {
+    if (via.get(c) !== "cloudflare" || !accessToken || !admin) {
       c.set("failureReason", "read-only");
       return c.json({ error: "Approving is offered only on the Cloudflare address.", code: "READ_ONLY" }, 403);
     }
@@ -552,6 +561,32 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
     return c.body(stream, 200, { ...headers, "Content-Length": String(first.size) });
   });
 
+  const keepLimit = bodyLimit({
+    maxSize: 64 * 1024,
+    onError: (c) => c.json({ kept: false, words: "The values are too large to save here (64 KB)." }, 413),
+  });
+  app.post("/cards/:id/keep", keepLimit, async (c) => {
+    const route = via.get(c);
+    if (!doorFolder || (route !== "tailnet" && route !== "lan" && route !== "cloudflare"))
+      return c.json({ kept: false, words: "Saving is not available here." }, 403);
+    const id = c.req.param("id");
+    const data = await c.req.json<{ pass?: unknown; values?: unknown; version?: unknown }>().catch(() => null);
+    if (!isId(id) || !isVersion(data?.version))
+      return c.json({ kept: false, words: "This request cannot be saved." }, 400);
+    try {
+      const card = (await availableCards(true)).find((one) => one.id === id);
+      const input = card && !card.minimized && versionOf(card) === data.version && keepInput(card, data.pass, data.values);
+      if (!input) return c.json({ kept: false, words: "Check the latest card and fill in each secret." }, 409);
+      const result = await keepSecrets(doorFolder, input);
+      axi.forgetCards();
+      return c.json(result, result.kept ? 200 : 409);
+    } catch (error) {
+      // Neither command output nor a parser or socket error belongs in a response about a secret.
+      const closed = error instanceof AxiFailure && error.code === "NO_CHANNEL";
+      return c.json({ kept: false, words: closed ? "Infinitary is closed on the Mac." : "Could not reach Infinitary on the Mac." }, 502);
+    }
+  });
+
   app.post("/cards/:id/act", async (c) => {
     const id = c.req.param("id");
     const { action, version, answers, staged, reading } = await c.req.json<{ action: unknown; version: unknown; answers: unknown; staged?: unknown; reading?: unknown }>();
@@ -569,6 +604,8 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, admin, log = ()
       return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
     return once(c, [id, version, action], async () => {
       const card = await destination(id, version, "choice");
+      if (card!.actions.some((one) => one.id === action && isKeep(one)))
+        throw unavailable("Use the protected fields to save secrets.");
       if (!isFramed(card!.body)) return axi.act(id, action, version, pairs as [string, string][]);
       // A framed body's settings are no question `card act` knows, so its press goes as the window's own.
       const sent = chromeAnswers(pairs as [string, string][], settings as [string, string][]);

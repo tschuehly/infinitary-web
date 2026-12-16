@@ -12,7 +12,7 @@ export type Action = {
   danger?: boolean;
   declines?: boolean;
   variant?: string;
-  effect?: { kind?: string; target?: string };
+  effect?: { kind?: string; target?: string; op?: string; arg?: string };
 };
 
 /** One answer of a footer press, in the shape of Infinitary's `cardAnswerSchema` (src/shared/cardAnswers.ts). */
