@@ -529,6 +529,17 @@ test("phone first mate caps working, idle and salute draws and holds a still fra
   assert.equal(await frame(), still);
 });
 
+// At the approved 2× cap, the empty deck needs 300×300 pixels. A new canvas starts at 300×150.
+test("phone first mate fills the square on a high-density empty deck", async (t) => {
+  const { page, bump } = await open(sizes[0]!, t);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setDeviceMetricsOverride", { ...sizes[0]!.viewport, mobile: true, deviceScaleFactor: 3 });
+  bump((state) => { state.cards = []; });
+  const large = page.locator('#axr-empty canvas[aria-label^="First mate:"]');
+  await large.waitFor();
+  assert.deepEqual(await large.evaluate((c: HTMLCanvasElement) => [c.clientWidth, c.clientHeight, c.width, c.height]), [150, 150, 300, 300]);
+});
+
 // Approved live thread: activity comes from the board; only the visible task's own words reach the back.
 test("phone thread follows a waiting reply through live words, a step, a whole answer and Close", { timeout: 45000 }, async (t) => {
   const { page, bump, world } = await open(sizes[0]!, t, [card({ awaiting: "answer", sentBackAt: 1796509200000 })]);

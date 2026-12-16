@@ -33,7 +33,8 @@ function axrFirstMate(root) {
     const ctx = canvas.getContext("2d");
     const size = canvas.clientWidth;
     const px = Math.round(size * Math.min(devicePixelRatio, 2));
-    if (canvas.width !== px) canvas.width = canvas.height = px;
+    if (canvas.width !== px) canvas.width = px;
+    if (canvas.height !== px) canvas.height = px;
     const label = `First mate: ${name}${crew ? `, ${crew} crewmate${crew === 1 ? "" : "s"} working` : ""}`;
     if (canvas.getAttribute("aria-label") !== label) canvas.setAttribute("aria-label", label);
     const { cool, hot, light } = colors;
