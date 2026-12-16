@@ -29,6 +29,8 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - Successful presses and replies show a small confirmation for three seconds. A failed refresh never replaces it. Submission failures stay visible, including in an open phone thread. If the card closed before a reply went through, its draft says so. If the connection drops before confirmation, check the Mac before sending again. The page never retries an uncertain submission.
 - Nothing needs a reload. A revised card redraws in place: its title, head, body and buttons change while your picks (by question name, with Something else words), the reply box's words, attachments and caret, and the scroll stay; a question that is gone or has no such choice any more starts at the new proposal, and a new opening of the card starts with no picks. A body field with the cursor in it redraws once the cursor leaves. A refused press asks you to press again only when the page shows a new version of that same card with the same button. Otherwise the page gives the reason, such as a choice not being ready or a sign-in being required. Thread lines, task keys in card heads, Tasks, an open task record, cards and Activity follow the Mac as they change, including a change that reaches only the task board.
 - After the server restarts (as when a change merges), a reply or a press goes through once: the event stream's first message brings the page the new key, and a refusal for the old key fetches it and sends once more. New page code makes the page reload itself, back on the same tab, card, list mode and scroll, once it is idle; it waits while the page holds unsent words, picks, attachments or an open sheet.
+- A card that runs its own code (a script, a canvas or a style sheet of its own, such as a video review with a player, guides and timed notes) runs on the phone in a sealed frame: an opaque origin with its own content policy, no network, no access to the page, and no way to press a choice. Its pictures and typefaces come inlined, and it talks to the page only by messages. Its fields and the settings its script stages (`inf.stage`) go with the footer button you tap, read afresh at the tap, and keep across a revision of the card as picks do. `inf.action` from the card's script only outlines a plain choice; one that opens something in Infinitary is not even outlined. A document that is not the card's own, should the card send its frame elsewhere, is replaced by the card again.
+- Demo recordings and sounds a card names play in a native player, from the Mac a piece of at most 1 MiB at a time, never kept on this computer. A recording a framed card names but keeps hidden, as when its script cannot start, plays on the page below the card.
 - Cards and the progress log catch up automatically when the connection returns or the page comes back into view. HTTPS links in card bodies open separately in your browser or the associated app.
 - Admin lists the programs the Mac's admin approval service holds for approval (command, folder, reason, task, age), with a count on its tab that refreshes every 10 seconds. Where a request carries an `approveUrl`, the tab only links to that page and offers no Approve or Refuse. Without one, and only on the Cloudflare address, Approve and Refuse send the page's own Access token and the digest of the command shown to the service, which checks the token itself and refuses one older than 2 minutes; the tab disables them after 90 seconds and offers a fresh sign-in. The token is passed on once, never kept or logged. Over the tailnet or the local network the tab is read-only.
 - Usage lists each account the Mac reports (Claude, Codex, Grok and others) with the share of each allowance window left and when it resets, plus Codex credits left and Claude's monthly spend-limit share where the Mac reads them. Accounts are named "Account 1" or the name you gave them, never a sign-in email. Read-only.
@@ -36,7 +38,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - With Infinitary closed or the Mac out of reach, changes are off.
 - It follows the device's dark or light setting until you press the half-moon button in the top bar; that choice is kept in the browser on that device.
 
-Live previews, browser handoffs and a merge's checks show only in Infinitary.
+Browser handoffs and a merge's checks show only in Infinitary. A press on a card that runs its own code goes to Infinitary as its window sends one, through `infinitary-axi api inf:cards:act`; other cards press through `infinitary-axi card act`.
 Starting or steering tasks, Settings, Panels and notifications are not here.
 
 On Android and desktop browsers that support the Fullscreen API, tap the fullscreen button in the top bar; tap it again to exit. Fullscreen ends when the page reloads. No tailnet or certificate change is required for that button. iPhone Safari does not provide page fullscreen through this button.
@@ -184,11 +186,13 @@ The card list and task board are served from memory while a page listens, and re
 Use the standalone Firefox test runner for local preview checks, not the installed server or a signed-in browser. It needs OpenSSL 3 or newer and NSS `certutil` on `PATH` (Homebrew packages `openssl` and `nss` on macOS).
 
 ```sh
-pnpm exec playwright install firefox chromium
+pnpm exec playwright install firefox chromium webkit
 pnpm check:preview-browser
 ```
 
-The browser journeys, which include the message box's phone layout in Chromium, are separate from `pnpm check` because they require the downloaded browsers. Set `PLAYWRIGHT_BROWSERS_PATH` to an absolute scratch directory for both commands if the browser download itself should be disposable.
+The browser journeys, which include the message box's phone layout in Chromium and a card that runs its own code in Chromium and WebKit, are separate from `pnpm check` because they require the downloaded browsers. Set `PLAYWRIGHT_BROWSERS_PATH` to an absolute scratch directory for both commands if the browser download itself should be disposable.
+
+The WebKit journeys use the keyboard inside a card's frame: Playwright's WebKit delivers no taps or clicks into any frame on macOS, while keys reach it as a person's own.
 
 One journey stands a stand-in for Cloudflare Access, which redirects any request without its cookie, in front of the app and checks that Chromium fetches the manifest with that cookie and finds the page installable. Set `CHROMIUM_EXECUTABLE` to run it in another Chromium browser, such as Brave.
 
