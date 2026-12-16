@@ -12,7 +12,7 @@ Every press and message counts as yours, marked From `infinitary-axi`.
 - Home shows one open card at a time in the Mac's order: oldest first, so a new card goes last and a revised card keeps its place; a card the Mac raises again leads. Pick, press, reply with words, photos or files. Swipe left for the next card or right for the previous one. Vertical scrolling, interactive fields and sideways-scrolling tables keep their own gestures.
 - A wide drawing shrinks to the screen's width, so all of it shows at once (on a desktop window it is rarely smaller than 95%). Pinch to zoom or turn the phone to read small labels.
 - Labels and display numbers a drawing places past its own edges still show: each drawing keeps a little room above and to its right for them.
-- The arrows and the count (`1/5`) sit in the top bar, left of the tabs; the aside count (`2 aside`) sits right of them. They show on Home only.
+- On Home, the arrows and the count (`1/5`) sit left of the tabs. The aside count (`2 aside`) sits to the right. On phones the theme button takes that spot and the aside count sits beside the progress log.
 - Tap the count to see every card as a list, as on the Mac: a dot for new cards, kind, task key, time and title. The minus puts a card aside and a note's check presses Got it. A row opens its card, and the count then reads Back to list. The page remembers the list or single-card choice on that device.
 - `2 aside` opens the list with the put-aside cards unfolded at its foot; tapping one brings it back and opens it.
 - With one open card and nothing aside, the card shows alone and the count is hidden.
