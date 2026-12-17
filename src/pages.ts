@@ -2,7 +2,7 @@ import { type Card, type Reply, type Round, type LastTurn, type TaskLine, type F
 import type { AdminRequest } from "./admin.ts";
 import { cleanBody } from "./clean.ts";
 import { isFramed } from "./frame.ts";
-import { isKeep, secretOffer } from "./secrets.ts";
+import { isKeep, isSecretApproval, SECRET_APPROVAL_NOTICE, secretOffer } from "./secrets.ts";
 import { cardDownloads, type Download, downloadId } from "./downloads.ts";
 
 export function escape(text: string): string {
@@ -157,8 +157,9 @@ function secretFields({ fields }: NonNullable<ReturnType<typeof secretOffer>>): 
 
 /** The Mac's footer order: quiet choices first, then the others, the default last. */
 function footer(card: Card, pass?: string): string {
-  const quiet = card.actions.filter((action) => action.variant === "ghost");
-  const rest = card.actions.filter((action) => action.variant !== "ghost");
+  const actions = card.actions.filter((action) => !isSecretApproval(card.id, action.id));
+  const quiet = actions.filter((action) => action.variant === "ghost");
+  const rest = actions.filter((action) => action.variant !== "ghost");
   const buttons = [...quiet, ...rest.filter((one) => !one.default), ...rest.filter((one) => one.default)].map(
     (action) => {
       const kind = action.danger || action.variant === "danger" ? " danger" : action.default ? " primary" : "";
@@ -172,6 +173,7 @@ function footer(card: Card, pass?: string): string {
   if (!card.actions.length && card.noteDone)
     buttons.push(`<button type="button" class="choice primary" data-axr-done>${escape(card.noteDone.label)}</button>`);
   return `<footer class="actions">
+${actions.length < card.actions.length ? `<p class="note">${escape(SECRET_APPROVAL_NOTICE)}</p>` : ""}
 <span class="stepper" hidden><button type="button" data-axr-step="-1" aria-label="Previous question">${icon("left")}</button><span></span><button type="button" data-axr-step="1" aria-label="Next question">${icon("right")}</button></span>
 ${buttons.join("\n")}</footer>`;
 }

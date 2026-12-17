@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import type { Decision } from "../src/access.ts";
 import { listen, setUp } from "./support/app.ts";
-import { secretCard, testDoor } from "./support/secrets.ts";
+import { secretCard, secretUseCard, testDoor } from "./support/secrets.ts";
 
 const card = secretCard();
 const path = `/cards/${card.id}/keep`;
@@ -16,6 +16,25 @@ const values = ["s1", "s2"].map((field) => ({ field, value: ` ${randomBytes(24).
 const input = { pass: "pass-keep", values };
 const data = { ...input, version: "offer-1/life-1" };
 const leaked = (record: unknown) => values.some(({ value }) => JSON.stringify(record).includes(value.trim()));
+
+// Secrets use incident: even simultaneous taps from old pages must not report a successful press or close the request.
+test("a Secrets use approval never reaches card act or the framed card API", async () => {
+  using folder = mkdtempDisposableSync(join(tmpdir(), "web-secret-use-"));
+  const world = setUp(undefined, folder.path);
+  for (const framed of [false, true]) {
+    const use = secretUseCard();
+    if (framed) use.body += `<style>.secret-request code { white-space: pre-wrap }</style>`;
+    world.write({ cards: [use] });
+    for (const action of use.actions) {
+      if (action.label === "Not now") continue;
+      const press = () => world.post(`/cards/${use.id}/act`, { version: `${use.offerId}/${use.lifecycleId}`, action: action.id, answers: [] });
+      const results = await Promise.all([press(), press()]);
+      assert.deepEqual(results.map((result) => result.status), [409, 409], action.label);
+      for (const result of results) assert.match((await result.json() as { error: string }).error, /Touch ID.*Mac|Mac.*Touch ID/);
+    }
+  }
+  assert.deepEqual(world.changes(), []);
+});
 
 test("each admitted route sends exactly the offered values once after the pinned protocol-16 hello", async () => {
   using folder = mkdtempDisposableSync(join(tmpdir(), "web-keep-"));

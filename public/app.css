@@ -144,6 +144,7 @@ a { color: var(--accent); }
 .secret-fields code { color: var(--fg-1); }
 .secret-fields .field input:focus { outline: none; box-shadow: var(--focus-ring); }
 .secret-fields p { margin: 0; font-size: 14px; }
+.actions .note { flex: 1 1 14rem; margin: 0; }
 .actions .keep-refusal { flex: 1 0 100%; margin: 0; color: var(--warn); font-size: 14px; overflow-wrap: anywhere; }
 /* Rows tall enough for a finger; the side padding is the option's hanging indent. */
 .body label { padding-block: 6px; color: var(--fg-1); }

@@ -58,6 +58,10 @@ The three switches control new cards (including decisions, merges and notes), an
 - The server sends encrypted Web Push (RFC 8291) through the browser's service (Google for Chrome, Mozilla for Firefox). The service sees delivery metadata, including timing, size and replacement topic, not the card words. The root service worker caches nothing and never queues a card action.
 - First use creates `vapid.pem` beside the config. `push.json` holds subscriptions, preferences, outstanding card tags and pending conversation round IDs. Both files are owner-only. Keep them private. A 404 or 410 from the push service removes the expired subscription. Changing the configured sign-in invalidates subscriptions for that route; rotating `lan-key` invalidates all of them. A closed browser can still receive alerts after a sign-in expires. Before giving up a device, turn its alerts off. To revoke all subscriptions, stop the server, move `push.json` to the Trash and restart it.
 
+### Approving a Secrets use
+
+Open the card in Infinitary on your Mac and confirm with Touch ID or your Mac login password. The web app leaves the request open and shows this instruction instead of approval buttons. **Not now** still refuses the request.
+
 ### Saving secrets
 
 On Infinitary’s own request to add or replace secrets, enter each value in the masked field below the reason. Check the name, place and any version being replaced. Enter moves to the next field; Enter in the last field presses **Save secret**. Never put a value in a reply. **Don’t save** sends only an ordinary choice, not the masked fields. Unlocking Secrets still happens on the Mac.

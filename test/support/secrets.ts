@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHash, randomBytes, X509Certificate } from "node:crypto";
+import { createHash, randomBytes, randomUUID, X509Certificate } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -21,6 +21,21 @@ export function secretCard(pass = "pass-keep", offerId = "offer-1") {
       { id: pass, label: "Save secrets", variant: "primary", default: true, effect: { kind: "host", op: "secrets-keep", arg: JSON.stringify({ fields }) } },
     ],
     offerId, lifecycleId: "life-1",
+  };
+}
+
+// Infinitary 0.8.19 settings.offer and answersForUse: a fresh pass identifies the choice across locales.
+export function secretUseCard() {
+  const decision = (kind: string, label: string, primary = false) => {
+    const id = `${kind}:${randomUUID()}`;
+    return { id, label, default: primary, variant: primary ? "primary" : "ghost", effect: { kind: "host", op: "secrets-decision", arg: id } };
+  };
+  return {
+    id: `card-secrets-use-${randomUUID()}`, author: "host", meta: "Track a parcel", title: "Give the DHL_API_KEY to python3?",
+    body: `<div class="secret-request"><p>Runs <code>/usr/bin/python3 tracking.py</code></p><p>“Check the latest parcel status.”</p></div>`,
+    actions: [decision("allow-once", "Only this time", true), decision("deny", "Not now"),
+      decision("allow-always", "Always allow"), decision("allow-task", "Allow for this task")],
+    offerId: randomUUID(), lifecycleId: randomUUID(),
   };
 }
 

@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { getRequestListener } from "@hono/node-server";
 import { chromium, type Page } from "playwright";
 import { setUp } from "../support/app.ts";
-import { secretCard, testDoor } from "../support/secrets.ts";
+import { secretCard, secretUseCard, testDoor } from "../support/secrets.ts";
 
 async function phone(world: ReturnType<typeof setUp>, run: (page: Page) => Promise<void>) {
   // The isolated phone preview runs on HTTP loopback; the gate expects its own HTTPS origin.
@@ -31,6 +31,26 @@ async function phone(world: ReturnType<typeof setUp>, run: (page: Page) => Promi
     server.closeAllConnections();
   }
 }
+
+// Secrets use incident: the web footer must explain where to approve instead of offering a press that only closes the card.
+test("a Secrets use stays open for Touch ID on the Mac and Not now still works on the phone", async () => {
+  using folder = mkdtempDisposableSync(join(tmpdir(), "web-phone-secret-use-"));
+  const world = setUp(undefined, folder.path);
+  const use = secretUseCard();
+  world.write({ cards: [use] });
+  await phone(world, async (page) => {
+    const footer = page.locator(".card > .actions");
+    assert.match(await footer.innerText(), /Touch ID.*Mac|Mac.*Touch ID/);
+    assert.deepEqual(await footer.getByRole("button").allTextContents(), ["Not now"]);
+    await page.locator(".thread-open").tap();
+    await page.locator(".thread-done").waitFor();
+    assert.match(await footer.innerText(), /Touch ID.*Mac|Mac.*Touch ID/);
+    assert.deepEqual(world.changes(), []);
+    await footer.getByRole("button", { name: "Not now" }).tap();
+    await page.locator("#axr-empty").waitFor();
+    assert.deepEqual(world.changes().map((args) => args.slice(-2)), [[use.id, use.actions[1].id]]);
+  });
+});
 
 const value = () => randomBytes(18).toString("base64url");
 

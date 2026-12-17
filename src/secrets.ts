@@ -3,6 +3,14 @@ import { type Action, type Card, isId, versionOf } from "./axi.ts";
 type Field = { id: string; name: string; place?: string; replaces?: { ref: string; version: number } };
 export type KeepInput = { pass: string; values: { field: string; value: string }[] };
 
+export const SECRET_APPROVAL_NOTICE = "To approve, open this card in Infinitary on your Mac and use Touch ID.";
+
+// Infinitary’s SECRET_USE_CARD and Allow passes identify the operation across translations.
+// A deny pass needs no local confirmation; other Secrets cards also use the secrets-decision effect.
+export function isSecretApproval(cardId: string, actionId: string) {
+  return cardId.startsWith("card-secrets-use-") && actionId.startsWith("allow-");
+}
+
 export function isKeep(action: Action) {
   return action.effect?.kind === "host" && action.effect.op === "secrets-keep";
 }

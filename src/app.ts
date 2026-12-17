@@ -14,7 +14,7 @@ import { type Attached, attached } from "./attachments.ts";
 import { cardDownloads, download, downloadId, taskDownloads } from "./downloads.ts";
 import { commandReason, type FailureEnv, logFailures } from "./failure-log.ts";
 import { keepSecrets } from "./door.ts";
-import { isKeep, keepInput } from "./secrets.ts";
+import { isKeep, isSecretApproval, keepInput, SECRET_APPROVAL_NOTICE } from "./secrets.ts";
 import { liveFeed, type LiveEvent } from "./live.ts";
 import { withMemory } from "./memory.ts";
 import { available } from "./notices.ts";
@@ -666,6 +666,8 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
       !settings.every((one) => pair(one) && one[0] && one[0].length <= 128 && isJson(one[1]))
     )
       return c.json({ error: "That press cannot be sent.", code: "BAD_PRESS" }, 400);
+    // Refuse old pages before once() can acknowledge a concurrent duplicate as a success.
+    if (isSecretApproval(id, action)) throw unavailable(SECRET_APPROVAL_NOTICE);
     return once(c, [id, version, action], async () => {
       const card = await destination(id, version, "choice");
       if (card!.actions.some((one) => one.id === action && isKeep(one)))
