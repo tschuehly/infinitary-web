@@ -7,7 +7,7 @@ window.axrNotifications = ({ get, post, open }) => {
   const names = ["card", "reply", "talk"];
   const supported = window.isSecureContext && "serviceWorker" in navigator && "Notification" in window && "PushManager" in window;
   const service = navigator.serviceWorker;
-  let registration, endpoint, moments, waiting = false;
+  let registration, endpoint, moments, waiting = false, refresh = false;
 
   function render(message) {
     const denied = supported && Notification.permission === "denied";
@@ -31,7 +31,11 @@ window.axrNotifications = ({ get, post, open }) => {
     catch (error) {
       message = error.name === "NotAllowedError" ? "Permission not granted. Tap the switch to try again." :
         "Couldn’t confirm the change. Check your connection and reopen Alerts.";
-    } finally { waiting = false; render(message); }
+    } finally {
+      waiting = false;
+      if (refresh && sheet.open) change(read);
+      else render(message);
+    }
   }
   // Renewal can replace the subscription without closing the sheet.
   async function current() {
@@ -39,6 +43,7 @@ window.axrNotifications = ({ get, post, open }) => {
     return registration?.pushManager.getSubscription();
   }
   async function read() {
+    refresh = false;
     endpoint = (await current())?.endpoint;
     moments = endpoint ? (await post("/push/status", { endpoint })).moments : null;
   }
@@ -87,7 +92,7 @@ window.axrNotifications = ({ get, post, open }) => {
       if (enable) {
         if (await Notification.requestPermission() !== "granted") return "Not enabled. Tap the switch to try again.";
         await save({ card: true, reply: true, talk: true }, true);
-      } else await disable();
+      } else await navigator.locks.request("axr-push-renewal", disable);
     });
   });
   for (const name of names) field(name).addEventListener("change", () => {
@@ -106,7 +111,12 @@ window.axrNotifications = ({ get, post, open }) => {
 
   if (!supported) return;
   service.addEventListener("message", (event) => {
-    if (event.source?.scriptURL !== new URL("/sw.js", location.href).href || event.data?.type !== "notification") return;
+    if (event.source?.scriptURL !== new URL("/sw.js", location.href).href) return;
+    if (event.data?.type === "subscription-renewed" && sheet.open) {
+      if (waiting) refresh = true;
+      else change(read);
+    }
+    if (event.data?.type !== "notification") return;
     if (sheet.open) sheet.close();
     open(event.data);
   });

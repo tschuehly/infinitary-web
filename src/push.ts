@@ -221,7 +221,8 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
     });
   }
 
-  const valid = state.phones.filter((phone) => phone.access && Object.values(options.access).includes(phone.access) && subscription(phone) && switches(phone.moments));
+  const valid = state.phones.filter((phone) => phone.access && Object.values(options.access).includes(phone.access) && subscription(phone) && switches(phone.moments))
+    .filter((phone, index, list) => list.findLastIndex((one) => one.access === phone.access && one.endpoint === phone.endpoint) === index);
   if (valid.length !== state.phones.length) save(valid);
   else if (valid.length) start();
 
@@ -236,16 +237,21 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
     const data = await c.req.json();
     const sub = subscription(data?.subscription);
     const owner = access(c);
-    const old = find(c, data?.previous ?? sub?.endpoint);
-    const moments = data?.previous ? old?.moments : switches(data?.moments);
+    const target = find(c, sub?.endpoint);
+    const old = data?.previous ? find(c, data.previous) : target;
+    // The browser can expose its replacement before the worker finishes. An explicit enrollment
+    // at that endpoint already owns the switches and keys; a late renewal only retires the old address.
+    const collision = old && target && old !== target;
+    const moments = data?.previous ? (collision ? target.moments : old?.moments) : switches(data?.moments);
     if (!owner || !sub || !moments || data.key !== sender.publicKey()) return c.json({ error: "Invalid phone subscription." }, 400);
     // A filter edit racing renewal or revocation must never recreate a retired endpoint.
     if (data.updateOnly && !old) return c.json({ error: "Subscription changed." }, 409);
-    const phone = { ...sub, moments, access: owner, shown: old?.shown ?? [] };
-    const index = old ? state.phones.indexOf(old) : -1;
-    save(old ? state.phones.with(index, phone) : [...state.phones, phone]);
+    const phone = collision ? { ...target, shown: [...old.shown, ...target.shown] }
+      : { ...sub, moments, access: owner, shown: old?.shown ?? [] };
+    const others = state.phones.filter((one) => one !== old && one !== target);
+    save([...others, phone]);
     // In-flight work for an unchanged endpoint must see the latest saved switches.
-    if (old && old.endpoint === sub.endpoint) state.phones[index] = Object.assign(old, phone);
+    if (target) state.phones[others.length] = Object.assign(target, phone);
     return c.json({ moments });
   });
   app.delete("/push/subscribe", small, async (c) => {

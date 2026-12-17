@@ -59,5 +59,8 @@ async function renew(event) {
     body: JSON.stringify({ key, subscription, previous: event.oldSubscription.endpoint }),
   });
   if (!answer.ok) throw new Error("Notification subscription not renewed");
+  for (const page of await pages()) page.postMessage({ type: "subscription-renewed" });
 }
-self.addEventListener("pushsubscriptionchange", (event) => event.waitUntil(renew(event)));
+// Let an opt-out finish last even when the new address was exposed before the renewal reached the server.
+self.addEventListener("pushsubscriptionchange", (event) =>
+  event.waitUntil(navigator.locks.request("axr-push-renewal", () => renew(event))));
