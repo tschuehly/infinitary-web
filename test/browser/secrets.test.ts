@@ -42,7 +42,7 @@ test("a Secrets use stays open for Touch ID on the Mac and Not now still works o
     const footer = page.locator(".card > .actions");
     assert.match(await footer.innerText(), /Touch ID.*Mac|Mac.*Touch ID/);
     assert.deepEqual(await footer.getByRole("button").allTextContents(), ["Not now"]);
-    await page.locator(".thread-open").tap();
+    await page.locator("#axr-deck-thread").tap();
     await page.locator(".thread-done").waitFor();
     assert.match(await footer.innerText(), /Touch ID.*Mac|Mac.*Touch ID/);
     assert.deepEqual(world.changes(), []);
