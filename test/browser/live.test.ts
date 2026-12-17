@@ -241,6 +241,35 @@ for (const size of sizes) {
     assert.equal(JSON.parse(readFileSync(world().file, "utf8")).cards.length, 0, "and closes the card");
   });
 
+  test(`on a ${size.name} ending a card keeps its question but clears the answer prompts`, async (t) => {
+    const question = `<fieldset><legend>Which route?</legend>
+      <label><input type="radio" name="route" value="lan" required> Local network</label>
+      <label><input type="radio" name="route" value="tailnet"> Tailnet</label></fieldset>`;
+    const { page, bump, world } = await open(size, t, [card({ body: question })]);
+    const footer = page.locator("#axr-stage .actions");
+    const status = page.locator("#axr-status");
+    await footer.getByText("1 to answer").waitFor();
+    await footer.getByRole("button", { name: "Approve" }).click();
+    await status.getByText("Answer first: route").waitFor();
+    assert.deepEqual(world().changes(), []);
+
+    // Withdrawal can leave both the offer and the required fields unchanged.
+    bump((state) => Object.assign(state.cards[0], { ended: { line: "The routes changed." }, actions: [], replies: false, noteDone: { label: "Close" } }));
+    const checkEnded = async () => {
+      await page.locator('.chip[data-kind="ended"]').waitFor();
+      assert.ok(await page.getByRole("group", { name: "Which route?" }).isVisible());
+      assert.equal(await footer.innerText(), "Close");
+      assert.deepEqual(await footer.getByRole("button").allTextContents(), ["Close"]);
+      assert.equal(await status.isVisible(), false);
+    };
+    await checkEnded();
+    await page.reload();
+    await checkEnded();
+    await footer.getByRole("button", { name: "Close" }).click();
+    await page.locator("#axr-empty").waitFor();
+    assert.deepEqual(world().changes().map((args) => args[1]), ["inf:cards:note-done"]);
+  });
+
   // Plan live-in-place (2): the reply box keeps focus, words, attachments and caret; a body field redraws on blur.
   test(`on a ${size.name} a revision keeps the reply box's words, attachment and caret, and waits for a body field's focus to leave`, { timeout: 90000 }, async (t) => {
     const { page, bump, stayed } = await open(size, t);

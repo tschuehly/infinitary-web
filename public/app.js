@@ -431,8 +431,12 @@ function answersOf(card) {
   return read;
 }
 
+const isEnded = (card) => Boolean(card.querySelector('.head [data-kind="ended"]'));
+
 /** The default button waits while a required question lacks an answer; the stepper counts picks. */
 function drawFooter(card) {
+  // An ended card keeps the original fields for reference. Leave its new footer's stepper hidden.
+  if (isEnded(card)) return;
   const { missing, groups } = answersOf(card);
   card.querySelector("[data-axr-default]")?.classList.toggle("wait", missing.length > 0);
   const stepper = card.querySelector(".stepper");
@@ -653,7 +657,7 @@ const current = () => (shown ? cards.get(shown) : undefined);
 function needsRedraw(card) {
   const row = rowFor(card.dataset.axrId);
   return (Boolean(row?.version) && row.version !== card.dataset.axrVersion) ||
-    (row?.kind === "ended" && !card.querySelector('.head [data-kind="ended"]'));
+    (row?.kind === "ended" && !isEnded(card));
 }
 
 // A draft may outlive its row. A new opening, even with the same id, is not its destination.
@@ -827,7 +831,7 @@ function redraw(card, fresh) {
     adopt(fresh);
     return fresh;
   }
-  if (onBack(card) && fresh.querySelector('.head [data-kind="ended"]')) setThread(card, "closed");
+  if (onBack(card) && isEnded(fresh)) setThread(card, "closed");
   const oldFrame = frameOf(card);
   // A framed body's picks and settings were read in its frame; a cleaned one's are read here.
   const carried = oldFrame ? frames.get(oldFrame)?.reading : { picks: picksOf(card.querySelector(".body")), staged: [] };
@@ -1457,7 +1461,8 @@ function drawPager(force = false) {
   const aside = stage?.aside.length ?? 0;
   const ahead = list.findIndex((card) => unread.has(card.id));
   const onList = inList();
-  if (reviewOffer && (onList || reviewOffer.id !== shown || reviewOffer.version !== versionIn(shown))) say("");
+  const row = list[at];
+  if (reviewOffer && (onList || !row || row.kind === "ended" || reviewOffer.id !== row.id || reviewOffer.version !== row.version)) say("");
   const side = sideList() && view === "home";
   if (side) lit = shown;
   const state = JSON.stringify([stage, [...unread], shown, ahead, view, onList, side, fromList, lit, asideOpen]);
@@ -1667,7 +1672,7 @@ async function press(card, button) {
     if (button.hasAttribute("data-axr-default") && missing.length) {
       // The questions live on the front, not the thread side.
       if (onBack(card)) setThread(card, "closed");
-      return say(`${MISSING} ${missing.join(", ")}`);
+      return say(`${MISSING} ${missing.join(", ")}`, false, rowFor(shown));
     }
     if (reply && attachedTo(reply).length) return say("Send your files first: a press carries words only.");
     if (button.matches(".danger, .declines") && !confirm(`${button.textContent}?`)) return;
