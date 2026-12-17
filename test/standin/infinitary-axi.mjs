@@ -2,7 +2,8 @@
 // Stands in for infinitary-axi, which refuses any program of a crew. Its verbs,
 // answers and refusals follow Infinitary 0.8.15's src/core/axi/captainCommands.ts
 // and the launcher in resources' axi-bin; inf:cards:act, inf:cards:media and
-// inf:cards:typeface follow Infinitary 0.8.19's docs/contract.json.
+// inf:cards:typeface follow Infinitary 0.8.19's docs/contract.json. Model names
+// follow that version's shared cards, tasks and modelSlots schemas.
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
 const file = process.env.STANDIN_STATE;
@@ -101,6 +102,8 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   answer(state.feed ?? []);
 } else if (noun === "api" && verb === "inf:quota:snapshot") {
   answer(state.quota ?? null);
+} else if (noun === "api" && verb === "inf:models:slots") {
+  answer(state.slots ?? { models: [], byName: [] });
 } else if (noun === "api" && verb === "inf:tasks:board") {
   answer(state.board ?? { projects: [], tasks: [] });
 } else if (noun === "api" && verb === "inf:tasks:crewmate:live") {

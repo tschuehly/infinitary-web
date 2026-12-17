@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { extname } from "node:path";
-import { type Axi, type Card, type CardFile, isId } from "./axi.ts";
+import { type Axi, type Card, type CardFile, type TaskDetail, isId } from "./axi.ts";
 import { type ReportFile, reportBytes, reportFiles } from "./report-files.ts";
 
 type Attachment = { kind: "file"; card: string; id: string; name: string; bytes: number; digest: string };
@@ -38,11 +38,8 @@ export function cardDownloads(card: Card): Download[] {
   return [...attachments(card.taskId, card.id, card.files), ...images(card.taskId, pictures)];
 }
 
-export async function taskDownloads(axi: Axi, key: string, root?: string): Promise<Download[]> {
-  const id = (await axi.board()).tasks.find((task) => task.key === key)?.id;
-  if (!id || !/^[\w-]{1,64}$/.test(id)) return [];
-  const detail = await axi.taskDetail(id);
-  if (detail.id !== id || detail.key !== key) return [];
+export async function taskDownloads(detail: TaskDetail, root?: string): Promise<Download[]> {
+  const { id } = detail;
   const files = detail.cards.flatMap((card) => attachments(id, card.id, card.files));
   const pictures = images(id, detail.cards.flatMap((card) => card.pictures ?? []));
   const reports = root ? await reportFiles(root, detail) : [];

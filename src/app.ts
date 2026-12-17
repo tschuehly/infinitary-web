@@ -125,6 +125,7 @@ function stage(cards: Card[], board?: Board) {
     title: card.title,
     at: card.createdAt ?? 0,
     kind: kindOf(card),
+    model: card.model,
     ...(card.noteDone && !card.actions.length ? { noteDone: card.noteDone.label } : {}),
     ...(card.taskId && tasks.has(card.taskId) ? { taskKey: tasks.get(card.taskId)!.key } : {}),
     ...workOf(card, card.taskId && tasks.get(card.taskId)?.activity),
@@ -422,20 +423,39 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
     return c.html(pagerFragment(number("at"), number("count"), number("aside"), number("unread"), number("ahead")));
   });
   app.get("/fragments/activity", async (c) => c.html(activityFragment((await axi.feed()).toSorted((a, b) => b.at - a.at).slice(0, 200).toReversed())));
-  app.get("/fragments/tasks", async (c) => {
-    const [tasks, board] = await Promise.all([axi.tasks(), axi.board()]);
+  async function taskRows() {
+    // A missing catalog must not prevent reading the board or opening a record.
+    const [tasks, board, names] = await Promise.all([
+      axi.tasks(), axi.board(), axi.modelNames().catch((failure) => {
+        if (!(failure instanceof AxiFailure)) throw failure;
+        return undefined;
+      }),
+    ]);
     const projects = new Map(board.projects.map((project) => [project.key, project.name]));
-    return c.html(tasksFragment(tasks.map((task) => ({ ...task, project: projects.get(task.key.replace(/-\d+$/, "")) ?? "" }))));
-  });
+    const assignments = new Map(board.tasks.map((task) => [task.key, task.model]));
+    return tasks.map((task) => ({
+      ...task,
+      project: projects.get(task.key.replace(/-\d+$/, "")) ?? "",
+      model: names?.get(assignments.get(task.key) ?? ""),
+    }));
+  }
+  async function taskExtras(source: Axi, key: string) {
+    const id = (await source.board()).tasks.find((task) => task.key === key)?.id;
+    if (!id || !/^[\w-]{1,64}$/.test(id)) return undefined;
+    const detail = await source.taskDetail(id);
+    if (detail.id !== id || detail.key !== key) return undefined;
+    return { model: detail.modelLabel, files: await taskDownloads(detail, taskRoot) };
+  }
+  app.get("/fragments/tasks", async (c) => c.html(tasksFragment(await taskRows())));
   app.get("/fragments/tasks/:key", async (c) => {
     const key = c.req.param("key");
     if (!TASK_KEY.test(key)) return c.notFound();
-    const [task, files] = await Promise.all([axi.task(key), taskDownloads(axi, key, taskRoot).catch((failure) => {
+    const [task, extras] = await Promise.all([axi.task(key), taskExtras(axi, key).catch((failure) => {
       if (!(failure instanceof AxiFailure)) throw failure;
       c.set("fileFailure", commandReason(failure));
-      return [];
+      return undefined;
     })]);
-    return c.html(recordFragment(task, files));
+    return c.html(recordFragment(task, extras?.files ?? [], extras?.model));
   });
   app.get("/fragments/usage", async (c) => c.html(usageFragment(await axi.quota())));
   app.get("/usage", async (c) => (c.req.header("accept")?.includes("text/html") ? home(c) : c.json(await axi.quota())));
@@ -494,11 +514,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
   });
   app.get("/tasks", async (c) => {
     if (c.req.header("accept")?.includes("text/html")) return home(c);
-    const [tasks, board] = await Promise.all([axi.tasks(), axi.board()]);
-    const projects = new Map(board.projects.map((project) => [project.key, project.name]));
-    return c.json(
-      tasks.map((task) => ({ ...task, project: projects.get(task.key.replace(/-\d+$/, "")) ?? "" })),
-    );
+    return c.json(await taskRows());
   });
   app.get("/tasks/:key", async (c) => {
     const key = c.req.param("key");
@@ -512,7 +528,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
       // Re-read the owner, bypassing the watch cache even if a revision hasn't reached the page yet.
       const files = scope === "card" && isId(owner)
         ? (await direct.cards()).filter((card) => card.id === owner).flatMap(cardDownloads)
-        : scope === "task" && TASK_KEY.test(owner) ? await taskDownloads(direct, owner, taskRoot) : [];
+        : scope === "task" && TASK_KEY.test(owner) ? (await taskExtras(direct, owner))?.files ?? [] : [];
       const file = files.find((item) => downloadId(item) === id);
       if (!file) return c.notFound();
       const { body, headers } = await download(direct, file, c.req.raw.signal);

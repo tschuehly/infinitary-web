@@ -23,10 +23,11 @@ export type MediaPiece = { contentType: string; size: number; data: string };
 export type CardFile = { id: string; name: string; bytes: number; sha256: string };
 type FilePiece = Omit<CardFile, "id"> & { offset: number; data: string };
 
-/** Only these parts of inf:tasks:detail can supply downloads; the full detail stays on the server. */
+/** The full detail stays on the server; only the model label and verified downloads reach the record. */
 export type TaskDetail = {
   id: string;
   key: string;
+  modelLabel?: string | null;
   cards: { id: string; files?: CardFile[]; pictures?: { src: string; sha256?: string }[] }[];
   events: { kind: string; actor: string; text: string; at?: number }[];
   plan?: { items: { label: string; state: string }[]; at: number } | null;
@@ -40,6 +41,8 @@ export type Card = {
   author?: string;
   title: string;
   meta?: string;
+  /** The author's display name for the model at issue time, not the task's current assignment. */
+  model?: string;
   body: string;
   actions: Action[];
   createdAt?: number;
@@ -74,6 +77,7 @@ export type Board = {
   tasks: {
     id: string;
     key: string;
+    model?: string | null;
     activity?: string | null;
     closedReason?: string | null;
     delivery?: { landedMode?: string; ci?: string } | null;
@@ -250,6 +254,12 @@ export function axi(command: string) {
     },
     board(): Promise<Board> {
       return api("inf:tasks:board");
+    },
+    async modelNames(): Promise<Map<string, string>> {
+      type Model = { provider: string; id: string; label: string };
+      const { models, byName = [] } = await api<{ models: Model[]; byName?: Model[] }>("inf:models:slots");
+      // A custom model id can itself contain a slash. Match the entire offering key.
+      return new Map([...models, ...byName].map(({ provider, id, label }) => [`${provider}/${id}`, label]));
     },
     live(taskId: string): Promise<{ taskId: string; text: string; since: number | null }> {
       return api("inf:tasks:crewmate:live", taskId);

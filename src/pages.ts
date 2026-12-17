@@ -195,6 +195,9 @@ function body(card: Card, files: string): string {
 export function cardFragment(card: Card, taskKey: string | undefined, replies: Reply[]): string {
   const kind = card.actions.some((action) => action.effect?.kind === "merge") ? "Merge" : kindOf(card)[0]!.toUpperCase() + kindOf(card).slice(1);
   const meta = card.meta === "firstmate" ? "first mate" : (card.meta ?? "");
+  const byline = card.model
+    ? `<span class="byline"><span class="model">${escape(card.model)}</span>${meta ? `<span class="meta">${escape(meta)}</span>` : ""}</span>`
+    : `<span class="meta">${escape(meta)}</span>`;
   const files = cardDownloads(card);
   const pictured = new Set(files.filter((file) => file.kind === "image").map((image) => image.digest));
   const attachments = files.filter((file) => file.kind === "file" && !pictured.has(file.digest));
@@ -216,7 +219,7 @@ export function cardFragment(card: Card, taskKey: string | undefined, replies: R
 <header class="head">
 <span class="chip" data-kind="${kind.toLowerCase()}">${kind}</span>
 ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
-<span class="meta">${escape(meta)}</span>
+${byline}
 <span class="pin-room"></span>
 ${card.ended ? "" : `<button type="button" class="minus" data-axr-aside aria-label="Put aside">${icon("minus")}</button>`}
 </header>
@@ -248,7 +251,7 @@ export function talkFragment(turn: LastTurn | null | undefined, busy: boolean): 
   return `<button type="button" id="axr-talk-open" aria-label="Open the conversation" aria-describedby="axr-talk-preview"><span id="axr-talk-preview">${latest?.answer || latest?.you || ""}</span><span id="axr-talk-rounds" hidden>${lines.map((line, index) => `<span class="talk-round${index === lines.length - 1 ? "" : " old"}"${line.id ? ` data-talk-id="${escape(line.id)}"` : ""}>${line.you}${line.answer}</span>`).join("")}</span></button><span hidden data-talk-count="${rounds.length}" data-talk-reply="${escape(turn?.reply?.text ?? "")}" data-talk-busy="${busy}"></span>`;
 }
 
-export function tasksFragment(tasks: (TaskLine & { project: string })[]): string {
+export function tasksFragment(tasks: (TaskLine & { project: string; model?: string })[]): string {
   const lanes = [["waiting", "Waiting on you"], ["working", "Working"], ["queued", "Queued"], ["backlog", "Backlog"], ["done", "Done"]];
   const groups = lanes.map(([lane, label]) => {
     const rows = tasks.filter((task) => task.lane === lane);
@@ -256,7 +259,7 @@ export function tasksFragment(tasks: (TaskLine & { project: string })[]): string
     const folded = lane === "backlog" || lane === "done";
     const tag = folded ? "details" : "section";
     const heading = folded ? "summary" : "h2";
-    return `<${tag} class="group" id="axr-lane-${lane}"><${heading}>${label} · ${rows.length}</${heading}>${rows.map((task) => `<button type="button" class="task ${lane}" data-task="${escape(task.key)}"><i></i><span class="key">${escape(task.key)}</span><span>${escape(task.title)}</span><span class="project">${escape(task.project)}</span></button>`).join("")}</${tag}>`;
+    return `<${tag} class="group" id="axr-lane-${lane}"><${heading}>${label} · ${rows.length}</${heading}>${rows.map((task) => `<button type="button" class="task ${lane}" data-task="${escape(task.key)}"><i></i><span class="key">${escape(task.key)}</span><span>${escape(task.title)}</span><span class="project">${escape([task.project, task.model].filter(Boolean).join(" · "))}</span></button>`).join("")}</${tag}>`;
   }).join("");
   return groups || '<p class="empty">No tasks yet</p>';
 }
@@ -336,8 +339,8 @@ export function adminFragment(requests: AdminRequest[] | undefined, view: AdminV
   return notes.join("") + rows.join("");
 }
 
-export function recordFragment(task: TaskRecord, files: Download[]): string {
-  const facts = [["Status", task.activity || task.status], ["Goal", task.goal], ["Outcome", task.outcome], ["Waits for", task.blocked_by?.join(", ")]];
+export function recordFragment(task: TaskRecord, files: Download[], model?: string | null): string {
+  const facts = [["Status", task.activity || task.status], ["Model", model], ["Goal", task.goal], ["Outcome", task.outcome], ["Waits for", task.blocked_by?.join(", ")]];
   const list = downloads(`task/${encodeURIComponent(task.key)}`, files);
   return `<div class="record"><span class="key">${escape(task.key)}</span><h3>${escape(task.title)}</h3><dl>${facts.filter(([, value]) => value).map(([name, value]) => `<dt>${escape(name!)}</dt><dd>${escape(value!)}</dd>`).join("")}${list ? `<dt>Files</dt><dd>${list}</dd>` : ""}</dl></div>`;
 }

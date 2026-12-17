@@ -1405,7 +1405,8 @@ function listRow(row, away) {
     chip,
     el("span", "key", row.taskKey ?? "first mate"),
     el("span", "when", row.at ? when : ""),
-    el("span", "title", row.title));
+    el("span", "title", row.title),
+    row.model ? el("span", "model", row.model) : null);
   const dot = open.querySelector(".new");
   if (working(row) || unread.has(row.id)) {
     dot.setAttribute("role", "img");
@@ -2005,7 +2006,7 @@ async function readTasks() {
         el("i"),
         el("span", "key", task.key),
         el("span", "", task.title),
-        el("span", "project", task.project),
+        el("span", "project", [task.project, task.model].filter(Boolean).join(" · ")),
       );
       row.type = "button";
       row.dataset.task = task.key;
