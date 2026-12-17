@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { tracingChannel } from "node:diagnostics_channel";
 import { mkdtempDisposableSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -6,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { getRequestListener } from "@hono/node-server";
-import { chromium, type Browser, type BrowserType, type Frame, type Locator, type Page, webkit } from "playwright";
+import { chromium, type BrowserType, type Frame, type Locator, type Page, webkit } from "playwright";
 import { sampleState } from "../sample.ts";
 import { setUp } from "../support/app.ts";
 import { ID, ORIGINAL, RATING, STAGED, studioState, TILES } from "../support/studio.ts";
@@ -16,15 +18,22 @@ import { ID, ORIGINAL, RATING, STAGED, studioState, TILES } from "../support/stu
 // the card's own script reveals, and must play on the phone on its own.
 const WATCHED = RATING.replace("rating-", "watched-");
 
-async function serve(world: ReturnType<typeof setUp>, t: { after: (done: () => unknown) => void }) {
+async function serve(world: ReturnType<typeof setUp>, t: { after: (done: () => Promise<void>) => void }) {
   // The page is served over http here, so a press carries the origin the app expects from its own https address.
-  const server = createServer(getRequestListener((request, env) => {
+  const handle = getRequestListener((request, env) => {
     const headers = new Headers(request.headers);
     if (request.method !== "GET") headers.set("origin", `https://${headers.get("host")}`);
     return world.app.fetch(new Request(request, { headers }), env);
-  }));
+  });
+  const requests: Promise<void>[] = [];
+  const server = createServer((req, res) => { requests.push(handle(req, res)); });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => { server.closeAllConnections(); server.close(); });
+  t.after(async () => {
+    // Disconnecting the event stream stops the watch. Other handlers can still start commands after disconnect.
+    server.closeAllConnections();
+    await server[Symbol.asyncDispose]();
+    await Promise.all(requests);
+  });
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
@@ -36,13 +45,36 @@ async function cardFrame(page: Page): Promise<Frame> {
   return (await frame)!;
 }
 
-async function open(browser: Browser, address: string, width: number) {
+async function open(engine: BrowserType, width: number, cleanup: AsyncDisposableStack) {
+  const folder = cleanup.use(mkdtempDisposableSync(join(tmpdir(), "web-studio-")));
+  const world = setUp(undefined, folder.path);
+  world.write(studioState());
+
+  // A press can start a background refresh that still writes to the fixture after the response (ENOTEMPTY).
+  const writers = new Set<ChildProcess>();
+  const spawns = tracingChannel<{ process: ChildProcess }>("child_process.spawn");
+  const start = ({ process: child }: { process: ChildProcess }) => {
+    if (!child.spawnfile.endsWith("infinitary-axi.mjs")) return;
+    writers.add(child);
+    child.once("close", () => writers.delete(child));
+  };
+  spawns.subscribe({ start });
+  cleanup.defer(() => {
+    spawns.unsubscribe({ start });
+    assert.deepEqual([...writers].map((child) => child.spawnargs[1]), [], "no command writers at Studio fixture removal");
+  });
+  cleanup.defer(async () => {
+    // Aborting a watch can reject its command before the child closes.
+    for (const child of writers) await new Promise<void>((resolve) => child.once("close", () => resolve()));
+  });
+  const address = await serve(world, { after: (close) => cleanup.defer(close) });
+  const browser = cleanup.use(await engine.launch());
   const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true });
   await page.goto(`${address}/`);
   const frame = await cardFrame(page);
   // The card's own script reveals its controls once its frame strip has decoded.
   await frame.locator(".pq-grid").waitFor({ state: "visible" });
-  return { page, frame };
+  return { world, page, frame };
 }
 
 /**
@@ -68,13 +100,9 @@ const pressedOnce = async (world: ReturnType<typeof setUp>) => {
 };
 
 for (const [name, engine, use] of uses) for (const width of [360, 390, 412]) {
-  test(`in ${name} at ${width} px the Studio card plays, draws guides and sends a note with Send changes`, { timeout: 60000 }, async (t) => {
-    using folder = mkdtempDisposableSync(join(tmpdir(), "web-studio-"));
-    const world = setUp(undefined, folder.path);
-    world.write(studioState());
-    const browser = await engine.launch();
-    t.after(() => browser.close());
-    const { page, frame } = await open(browser, await serve(world, t), width);
+  test(`in ${name} at ${width} px the Studio card plays, draws guides and sends a note with Send changes`, { timeout: 60000 }, async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const { world, page, frame } = await open(engine, width, cleanup);
 
     // The frame takes the height its document reports once the card's controls show.
     await page.waitForFunction(() => document.querySelector(".body.framed > iframe")!.getBoundingClientRect().height > 600);
@@ -111,13 +139,9 @@ for (const [name, engine, use] of uses) for (const width of [360, 390, 412]) {
     assert.equal(snapshot.interactive, true);
   });
 
-  test(`in ${name} at ${width} px the Studio card's original plays on the page and Approve sends the rating`, { timeout: 60000 }, async (t) => {
-    using folder = mkdtempDisposableSync(join(tmpdir(), "web-studio-"));
-    const world = setUp(undefined, folder.path);
-    world.write(studioState());
-    const browser = await engine.launch();
-    t.after(() => browser.close());
-    const { page, frame } = await open(browser, await serve(world, t), width);
+  test(`in ${name} at ${width} px the Studio card's original plays on the page and Approve sends the rating`, { timeout: 60000 }, async () => {
+    await using cleanup = new AsyncDisposableStack();
+    const { world, page, frame } = await open(engine, width, cleanup);
 
     await use(footer(page, "approve-video"));
     await page.locator("#axr-status").filter({ hasText: "Answer first:" }).waitFor();
