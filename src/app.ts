@@ -17,6 +17,8 @@ import { keepSecrets } from "./door.ts";
 import { isKeep, keepInput } from "./secrets.ts";
 import { liveFeed, type LiveEvent } from "./live.ts";
 import { withMemory } from "./memory.ts";
+import { available } from "./notices.ts";
+import { pushService, type PushOptions } from "./push.ts";
 
 const SESSION = "__Host-axr";
 const REPEAT_MS = 60_000;
@@ -73,6 +75,7 @@ const POLICY = [
   "font-src 'self'",
   "connect-src 'self'",
   "manifest-src 'self'",
+  "worker-src 'self'",
   // A body that runs its own code is drawn in a sandboxed frame from this server (src/frame.ts).
   "frame-src 'self'",
   "form-action 'self'",
@@ -90,14 +93,15 @@ const file = (name: string) => {
 };
 const asset = (name: string) => file(name).toString("utf8");
 const STYLES = ["vendor/tokens.css", "vendor/fonts.css", "vendor/card.css", "app.css"];
-for (const name of [...STYLES, "theme.js", "lanes.js", "mate.js", "app.js"]) file(name);
+const SCRIPTS = ["theme.js", "lanes.js", "mate.js", "notifications.js", "app.js", "sw.js"];
+for (const name of [...STYLES, ...SCRIPTS]) file(name);
 /**
  * Names the page code this process serves: the public files and the server's own source, which draws the
  * fragments. A page that was drawn by another code reloads itself when idle (see `public/app.js`).
  */
 function codeOf(): string {
   const hash = createHash("sha256");
-  for (const name of [...STYLES, "theme.js", "lanes.js", "mate.js", "app.js", ...FRAME_FILES]) hash.update(file(name));
+  for (const name of [...STYLES, ...SCRIPTS, ...FRAME_FILES]) hash.update(file(name));
   const source = new URL("./", import.meta.url);
   for (const name of readdirSync(source).filter((one) => one.endsWith(".ts")).sort())
     hash.update(readFileSync(new URL(name, source)));
@@ -163,6 +167,7 @@ export type Options = {
   doorFolder?: string;
   /** The Mac's admin approval service; without it the Admin tab says it is not reachable. */
   admin?: Admin;
+  push?: PushOptions;
   log?: (line: string) => void;
   /** Names the page code; a test sets it to stand for a merged change. */
   code?: string;
@@ -184,17 +189,13 @@ export function sameKey(typed: string, key: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, admin, log = () => {}, code = codeOf() }: Options) {
+export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, admin, push, log = () => {}, code = codeOf() }: Options) {
   const token = randomBytes(24).toString("base64url");
   // Derived from the key, so a restart keeps devices signed in and a new key signs them out.
   const session = createHmac("sha256", lanKey).update("infinitary-web session").digest("base64url");
   const pressed = new Map<string, number>();
   const live = liveFeed(direct);
   const axi = withMemory(direct, live);
-  // Infinitary's onStage: a reply keeps the shown offer on stage while the author answers.
-  // Only a submission needs to distinguish an unreleased offer from a closed one.
-  const available = (card: Card) =>
-    (card.awaiting === undefined || card.sentBackAt !== undefined) && card.status !== "streaming";
   const availableCards = async (fresh = false) => (await (fresh ? axi.refreshCards() : axi.cards())).filter(available);
   const app = new Hono<FailureEnv>();
   // A body limit can replace the raw request, but not the context that passed the gate.
@@ -266,6 +267,8 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
     await next();
   });
 
+  const notifications = push && pushService(app, push, (c) => via.get(c)!, live, direct, log);
+
   app.get("/manifest.webmanifest", (c) => c.json({
     name: "Infinitary Web (unofficial)", short_name: "Infinitary Web", start_url: "/",
     display: "standalone", display_override: ["fullscreen", "standalone"],
@@ -283,7 +286,7 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
   app.get("/app.css", (c) =>
     c.body([...STYLES, "body.css"].map(asset).join("\n"), 200, { "Content-Type": "text/css; charset=utf-8" }),
   );
-  for (const name of ["theme.js", "lanes.js", "mate.js", "app.js"])
+  for (const name of SCRIPTS)
     app.get(`/${name}`, (c) => c.body(asset(name), 200, { "Content-Type": "text/javascript; charset=utf-8" }));
   app.get("/fonts/:name", (c) => {
     const name = c.req.param("name");
@@ -342,10 +345,10 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
     const now = stage(cards, await axi.board());
     const first = wanted ?? now.cards[0]?.id;
     const card = cards.find((one) => one.id === first);
-    return send(c, card?.title ?? "Home", homePage(now, card ? await drawn(card) : ""));
+    return send(c, card?.title ?? "Home", homePage(now, card ? await drawn(card) : "", !!notifications));
   }
 
-  app.get("/", (c) => home(c));
+  app.get("/", (c) => home(c, c.req.query("card")));
   app.get("/cards/:id", (c) => home(c, c.req.param("id")));
   app.get("/home", async (c) => c.json(stage(await availableCards(), await axi.board())));
   app.get("/cards/:id/fragment", async (c) => {
@@ -730,8 +733,10 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
       return c.json({ error: "Write your message first, at most 20,000 characters.", code: "BAD_MESSAGE" }, 400);
     const context = card ? await destination(card, version, "hint") : undefined;
     const visibleId = context?.minimized ? undefined : context?.id;
+    const start = Date.now();
     if (count(sent)) await axi.converse(words, sent, visibleId);
     else await axi.say(words, visibleId);
+    notifications?.sent(words, start);
     return c.json({});
   });
 
@@ -778,5 +783,5 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
     return c.json({ error: message, code }, code === "CARD_UNAVAILABLE" ? 409 : 502);
   });
 
-  return { app, token, stop: live.stop };
+  return { app, token, stop: () => { notifications?.stop(); live.stop(); } };
 }

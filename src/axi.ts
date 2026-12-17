@@ -12,7 +12,7 @@ export type Action = {
   danger?: boolean;
   declines?: boolean;
   variant?: string;
-  effect?: { kind?: string; target?: string; op?: string; arg?: string };
+  effect?: { kind?: string; mode?: string; target?: string; op?: string; arg?: string };
 };
 
 /** One answer of a footer press, in the shape of Infinitary's `cardAnswerSchema` (src/shared/cardAnswers.ts). */
@@ -64,6 +64,8 @@ export type Card = {
   offerId?: string;
   lifecycleId?: string;
   replies?: boolean;
+  risk?: unknown;
+  reviewTaskId?: string;
   requiredActions?: { title: string; instructions?: string[] }[];
   files?: CardFile[];
   pictures?: { id: string; sha256?: string }[];
@@ -78,6 +80,8 @@ export type Board = {
     id: string;
     key: string;
     model?: string | null;
+    projectId?: string;
+    title?: string;
     activity?: string | null;
     closedReason?: string | null;
     delivery?: { landedMode?: string; ci?: string } | null;
@@ -100,13 +104,13 @@ export type Quota = {
 
 export type Picture = { mimeType: string; data: string; name?: string };
 
-type Said = { text: string; words?: string; problem?: boolean };
+type Said = { text: string; words?: string; problem?: boolean; withdrawn?: boolean; eligibility?: "completed" | "queued" };
 type Turn = { you: string; words?: string; askId?: string; reply: Said | null };
 export type LastTurn = Turn & { previous?: Turn | null };
 
 export type RoundCard = { id: string; title: string; presentation: string; taskKey?: string };
 export type Round = { id: string; at: number } & (
-  | { kind: "message"; you: string; words?: string; reply: Said | null }
+  | { kind: "message"; you: string; words?: string; reply: Said | null; through?: "command"; takenBack?: boolean }
   | { kind: "choice"; card: RoundCard; label: string }
   | {
       kind: "reply";
@@ -269,6 +273,10 @@ export function axi(command: string) {
     },
     quota(): Promise<Quota> {
       return api("inf:quota:snapshot");
+    },
+    // The CLI's thread projection loses the revision marker needed to distinguish an answer from an edit.
+    async noticeThread(id: string) {
+      return (await api<{ messages: { who: string; text: string; revision?: unknown }[] }>("inf:cards:thread", id)).messages;
     },
     async thread(id: string): Promise<Reply[]> {
       return (await run<{ replies: Reply[] }>(["card", "thread", "--limit", "500", "--json", "--", id])).replies;

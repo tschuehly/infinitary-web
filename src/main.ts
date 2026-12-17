@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { createHmac, randomInt } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { homedir, networkInterfaces } from "node:os";
@@ -84,8 +84,14 @@ const infinitary = axi(command);
 infinitary.supported().catch((failure: Error) => log(failure.message));
 
 const userData = join(homedir(), "Library", "Application Support", "infinitary");
+const binding = (identity: string) => createHmac("sha256", lanKey).update(identity).digest("base64url");
 const { app } = createApp({
   axi: infinitary,
+  push: { folder, access: {
+    lan: lan ? binding("lan") : undefined,
+    tailnet: config.login ? binding(`tailnet:${config.login}`) : undefined,
+    cloudflare: cloudflare ? binding(`cloudflare:${JSON.stringify(cloudflare)}`) : undefined,
+  } },
   taskRoot: join(userData, "crewmates"),
   doorFolder: join(userData, "local-door"),
   lanKey,

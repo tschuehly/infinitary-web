@@ -43,9 +43,20 @@ Every press and message counts as yours. Infinitary marks them From `infinitary-
 - It follows the device's dark or light setting until you press the half-moon button in the top bar; that choice is kept in the browser on that device.
 
 Browser handoffs and a merge's checks show only in Infinitary. Ordinary presses on cards that run their own code use `infinitary-axi api inf:cards:act`; other ordinary presses use `infinitary-axi card act`.
-Starting or steering tasks, Settings, Panels and notifications are not here.
+Starting or steering tasks, the Mac's Settings and Panels are not here.
 
 On Android and desktop browsers that support the Fullscreen API, tap the fullscreen button in the top bar; tap it again to exit. Fullscreen ends when the page reloads. No tailnet or certificate change is required for that button. iPhone Safari does not provide page fullscreen through this button.
+
+### Phone notifications
+
+On a phone, open **Talk → Alerts**. On desktop, open the conversation from the progress line, then **Alerts**. Turn on **Buzz this phone** and allow notifications. This is the only time the page asks for permission. If blocked, allow this site under Chrome's **Site settings → Notifications**. Use **Send a test** to check delivery, even with the page visible. Turn the same switch off to remove this browser's subscription from the Mac.
+
+The three switches control new cards (including decisions, merges and notes), answers under cards and first mate answers to messages sent from this web app. Each starts on. New alerts go out immediately, without a one-minute wait. They show the project, work and first line or reply **on the lock screen** unless the phone hides previews. A visible app page suppresses ordinary alerts in that browser. Reading, ending or closing a card withdraws its alert in a ten-second batch. The page also clears stale alerts when it opens. A tap opens the card, its back for a reply, or Talk for a first mate answer. It never presses a choice.
+
+- Use Chrome on Android, in a tab or installed, over trusted HTTPS. Each browser and address (tailnet, LAN or Cloudflare) is separate. Enable just one to avoid duplicates, including with native alerts. The LAN certificate must be trusted. Brave on Android can miss pushes. iPhone Home Screen push is not supported here.
+- The Mac must be awake with Infinitary and this server running. The browser's push service can deliver away from the LAN; opening the card still requires access to the site. Delivery can be delayed or dropped. Chrome may show a generic background-update notification when a push shows nothing, including withdrawals.
+- The server sends encrypted Web Push (RFC 8291) through the browser's service (Google for Chrome, Mozilla for Firefox). The service sees delivery metadata, including timing, size and replacement topic, not the card words. The root service worker caches nothing and never queues a card action.
+- First use creates `vapid.pem` beside the config. `push.json` holds subscriptions, preferences, outstanding card tags and pending conversation round IDs. Both files are owner-only. Keep them private. A 404 or 410 from the push service removes the expired subscription. Changing the configured sign-in invalidates subscriptions for that route; rotating `lan-key` invalidates all of them. A closed browser can still receive alerts after a sign-in expires. Before giving up a device, turn its alerts off. To revoke all subscriptions, stop the server, move `push.json` to the Trash and restart it.
 
 ### Saving secrets
 
@@ -193,7 +204,7 @@ lab/run.sh
 
 Taps a card button in a phone-sized headless Chromium against this server and the stand-in, and fails unless the next card is painted within 200 ms of the tap (median of 12). Each `infinitary-axi` call first pays a scratch copy of the launcher's shell, curl TLS and caller check (`lsof`, `ps`), as the installed app does. It never touches the installed app or real cards. `TRIALS`, `CPU` (throttle factor) and `RTT` (ms) tune it.
 
-The card list and task board are served from memory while a page listens, and refreshed when the watch loop reports a change or a press changes them; with no page listening every read goes to `infinitary-axi`. The page reads the card a press would bring up ahead of time and shows it as soon as the app confirms the press.
+The card list and task board are served from memory while a page listens or a browser is subscribed to notifications, and refreshed when the watch loop reports a change or a press changes them. With neither, every read goes to `infinitary-axi`. The first notification snapshot seeds the watch without announcing existing cards. The page reads the card a press would bring up ahead of time and shows it as soon as the app confirms the press.
 
 ### Trusted HTTPS browser checks (development only)
 
@@ -203,6 +214,8 @@ Use the standalone Firefox test runner for local preview checks, not the install
 pnpm exec playwright install firefox chromium webkit
 pnpm check:preview-browser
 ```
+
+The push journey uses full Chromium in a disposable profile. It substitutes enrollment and transport with the RFC example recipient, uses DevTools to deliver pushes to the real worker and dispatches a click on a browser notification. This does not test a public push service, OS-level taps or a physical phone.
 
 The browser journeys, which include the message box's phone layout in Chromium and a card that runs its own code in Chromium and WebKit, are separate from `pnpm check` because they require the downloaded browsers. Set `PLAYWRIGHT_BROWSERS_PATH` to an absolute scratch directory for both commands if the browser download itself should be disposable.
 

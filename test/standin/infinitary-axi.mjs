@@ -67,6 +67,10 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   print({ cursor: revision, changes: moved ? changes : [] });
 } else if (noun === "say") {
   if (flags["--card"]) find(flags["--card"]);
+  if (state.recordConversation) {
+    state.rounds.unshift({ kind: "message", through: "command", id: `a:${state.rounds.length + 1}`, at: Date.now(), you: verb, reply: null });
+    state.events = [{ type: "user_turn" }];
+  }
   changed();
   print({ sent: "yes", to: "your first mate" });
 } else if (noun === "api" && verb === "inf:converse") {
@@ -105,6 +109,12 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
 } else if (noun === "api" && verb === "inf:models:slots") {
   answer(state.slots ?? { models: [], byName: [] });
 } else if (noun === "api" && verb === "inf:tasks:board") {
+  // The Mac can report a sighting between a notification's first snapshot and its send-time read.
+  if (state.seenDuringLookup) {
+    find(state.seenDuringLookup).currentUpdateSeen = true;
+    delete state.seenDuringLookup;
+    save();
+  }
   answer(state.board ?? { projects: [], tasks: [] });
 } else if (noun === "api" && verb === "inf:tasks:crewmate:live") {
   answer(state.live?.[id] ?? { taskId: id, text: "", since: null });
@@ -164,6 +174,8 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   const picture = state.pictures?.[id];
   if (!picture) fail("No card picture has that name.", "REFUSED");
   print({ channel: verb, value: picture });
+} else if (noun === "api" && verb === "inf:cards:thread") {
+  answer({ messages: state.threads?.[id] ?? [] });
 } else if (noun === "card" && verb === "thread") {
   const replies = state.threads?.[id] ?? [];
   print({ replies, count: `${replies.length} of ${replies.length}` });

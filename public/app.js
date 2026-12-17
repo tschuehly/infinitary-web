@@ -40,12 +40,12 @@ async function freshKey() {
   throw failure("STALE_PAGE", "Could not reconnect to the Mac. Nothing was sent.");
 }
 
-async function post(path, data, again = true) {
+async function post(path, data, again = true, method = "POST") {
   let answer;
   try {
     // Never let a redirect carry a submission to a second destination.
     answer = await fetch(path, {
-      method: "POST",
+      method,
       redirect: "manual",
       headers: { "content-type": "application/json", "x-axr-token": token },
       body: JSON.stringify(data),
@@ -63,7 +63,7 @@ async function post(path, data, again = true) {
   if (answer.status === 403 && json?.code === "STALE_PAGE") {
     if (!again) throw failure("STALE_PAGE", "This page is out of date. Nothing was sent.");
     await freshKey();
-    return post(path, data, false);
+    return post(path, data, false, method);
   }
   const denied = accessFailure(answer);
   if (denied && json?.code !== "READ_ONLY") throw denied;
@@ -1024,7 +1024,7 @@ let mateBusy = false;
 const working = (row) => row?.mate ? (mateBusy ? "running" : undefined) : row?.working;
 function visibleCard() {
   const card = current();
-  if (document.hidden || view !== "home" || inList() || (sheet.open && !docked()) || byId("axr-record").open) return;
+  if (document.hidden || view !== "home" || inList() || (sheet.open && !docked()) || byId("axr-record").open || byId("axr-notifications")?.open) return;
   if (card && card.parentElement === byId("axr-stage") && onStage(card) && !needsRedraw(card)) return card;
 }
 function readAuthorLine(card) {
@@ -1074,6 +1074,8 @@ function reportSeen(card, row) {
       await post(`/cards/${encodeURIComponent(row.id)}/seen`, { version: row.version, updateId: row.updateId });
       if (sightings.get(row.id) === stamp && rowFor(row.id)?.updateId === row.updateId) {
         unread.delete(row.id);
+        rowFor(row.id).seen = true;
+        clearAlerts?.([...stage.cards, ...stage.aside]);
         drawPager();
       }
     } catch (error) {
@@ -1082,7 +1084,9 @@ function reportSeen(card, row) {
     }
   }));
 }
+let clearAlerts;
 function syncUnread(now) {
+  clearAlerts?.([...now.cards, ...now.aside]);
   const open = new Set();
   for (const row of [...now.cards, ...now.aside]) {
     open.add(row.id);
@@ -1192,6 +1196,37 @@ function syncAttention(reset = false) {
   reportSeen(card, row);
 }
 
+async function openNotice({ kind, id, life, asideOnly }) {
+  if (asideOnly && !stage?.aside.some((one) => one.id === id)) return;
+  if (byId("axr-record").open) byId("axr-record").close();
+  if (kind === "talk") {
+    segment = "all";
+    for (const button of sheet.querySelectorAll("[data-cv]")) button.setAttribute("aria-pressed", String(button.dataset.cv === segment));
+    await openConversation();
+    byId(`axr-round-${id}`)?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (kind !== "card" && kind !== "reply") return;
+  await readHome();
+  const row = rowFor(id) ?? stage.aside.find((one) => one.id === id);
+  if (!row || (life && openingOf(row.version) !== life)) return;
+  await openInDeck(row, kind === "reply");
+}
+
+async function openInDeck(row, reply) {
+  const away = stage.aside.find((one) => one.id === row.id);
+  if (openingOf((rowFor(row.id) ?? away)?.version) !== openingOf(row.version)) return;
+  if (sheet.open && !docked()) sheet.close();
+  if (byId("axr-record").open) byId("axr-record").close();
+  listing = fromList = false;
+  openTab("home");
+  if (away) await putAside(row.id, false);
+  else await show(row.id);
+  if (shown !== row.id || openingOf(versionIn(shown)) !== openingOf(row.version) || !current()) return;
+  if (reply) setThread(current(), "open");
+  else if (onBack(current())) setThread(current(), "rest");
+}
+
 function replyPill(row) {
   byId("axr-reply-pill")?.remove();
   const pill = el("button", "pill reply-pill", el("strong", "", "REPLY"), el("span", "", row.title));
@@ -1200,15 +1235,7 @@ function replyPill(row) {
   pill.dataset.card = row.id;
   pill.addEventListener("click", async () => {
     pill.remove();
-    const away = stage.aside.find((one) => one.id === row.id);
-    if (openingOf((rowFor(row.id) ?? away)?.version) !== openingOf(row.version)) return;
-    if (sheet.open && !docked()) sheet.close();
-    if (byId("axr-record").open) byId("axr-record").close();
-    listing = fromList = false;
-    openTab("home");
-    if (away) await putAside(row.id, false);
-    else await show(row.id).catch(readFailed);
-    if (shown === row.id && openingOf(versionIn(shown)) === openingOf(row.version) && current()) setThread(current(), "open");
+    await openInDeck(row, true).catch(readFailed);
   });
   (byId("axr-record").open ? byId("axr-record") : sheet.open && !docked() ? sheet : root).append(pill);
   setTimeout(() => pill.remove(), 5000);
@@ -1962,6 +1989,7 @@ async function openConversation() {
   if (phone()) grow(byId("axr-message"));
   try {
     await readRounds(undefined, true);
+    if (segment === "all" && !document.hidden) clearAlerts?.(null, true);
   } catch (failure) {
     sheet.close();
     readFailed(failure);
@@ -2197,7 +2225,7 @@ function inUse() {
     touched.size > 0 || Boolean(byId("axr-foot").querySelector(".saved-draft")) ||
     pendingTalk.length > 0 ||
     [...cards.values()].some((card) => card.dataset.pressing || hasSecrets(card) || card.contains(document.activeElement) && typingInBody(card)) ||
-    (sheet.open && !docked()) ||
+    (sheet.open && !docked()) || byId("axr-notifications")?.open ||
     byId("axr-record").open ||
     onBack(cardOpen)
   );
@@ -2289,6 +2317,9 @@ if (root) {
     fullscreen.setAttribute("aria-label", document.fullscreenElement ? "Exit fullscreen" : "Enter fullscreen");
     fullscreen.textContent = document.fullscreenElement ? "⤡" : "⛶";
   });
+  const target = new URLSearchParams(location.search);
+  clearAlerts = window.axrNotifications?.({ get, post, open: (notice) => openNotice(notice).catch(readFailed) });
+  byId("axr-notifications")?.addEventListener("close", () => syncAttention());
   stage = JSON.parse(root.dataset.stage);
   if (window.IntersectionObserver) mate = window.axrFirstMate?.(root);
   mate?.state(mateBusy, stage?.crew ?? 0);
@@ -2300,7 +2331,7 @@ if (root) {
     readAhead(cardAfter(shown));
   }
   // A link to one card shows that card.
-  listing = savedListing() && !location.pathname.startsWith("/cards/");
+  listing = savedListing() && !location.pathname.startsWith("/cards/") && !target.has("card");
   lit = shown;
   drawPager();
   window.matchMedia?.("(min-width: 1280px)").addEventListener("change", () => {
@@ -2318,10 +2349,15 @@ if (root) {
     document.body.classList.remove("docked");
   });
   // On a window wide enough to dock it, the conversation is there from the start; Done closes it.
-  if (docked() && stage) openConversation();
+  if (target.has("talk")) openNotice({ kind: "talk", id: target.get("talk") }).catch(readFailed);
+  else if (docked() && stage) openConversation();
   wireCardSwipes(document.querySelector('[data-view="home"]'));
   if (!stage) setReach(CLOSED);
-  returnToPlace().catch(readFailed);
+  if (target.has("card") || target.has("talk")) {
+    if (first && target.get("card") === shown && target.has("reply") &&
+        (!target.has("life") || target.get("life") === openingOf(versionIn(shown)))) setThread(first, "open");
+    history.replaceState({ tab: "home" }, "", "/");
+  } else returnToPlace().catch(readFailed);
   window.addEventListener("message", frameMessage);
   window.addEventListener("popstate", () => openTab(["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname) ? location.pathname.slice(1) : "home", false));
   if (["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname)) openTab(location.pathname.slice(1), false);

@@ -1,4 +1,4 @@
-/** One `watch` loop shared by every open page, running only while a page listens. */
+/** One `watch` loop shared by open pages and the notification listener. */
 import { setTimeout as pause } from "node:timers/promises";
 import type { Axi, Watched } from "./axi.ts";
 

@@ -449,6 +449,25 @@ dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 8px; }
 .sheet-head h2 { margin: 0; font-size: 17px; }
+#axr-alerts { margin-left: auto; margin-right: 4px; padding-inline: 8px; border-color: transparent; color: var(--accent); }
+@media (max-width: 359px) {
+  #axr-sheet .sheet-head:has(#axr-alerts) { padding-inline: 8px; gap: 2px; }
+  #axr-sheet .sheet-head:has(#axr-alerts) .choice { padding-inline: 7px; }
+}
+#axr-notifications { width: min(440px, 100%); inset: env(safe-area-inset-top) 0 auto; margin: 0 auto; height: auto; max-height: calc(100dvh - env(safe-area-inset-top)); border: 0; border-radius: 0 0 20px 20px; box-shadow: var(--shadow-card); }
+#axr-notifications .sheet-head { gap: 12px; }
+.notification-options { padding: 0 16px 16px; overflow-y: auto; font-size: 15px; }
+.notification-options p { margin: 0 0 10px; font-size: 14px; }
+.notification-options label { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-1); color: var(--fg-1); cursor: pointer; }
+.notification-options small { display: block; color: var(--fg-2); }
+.notification-options input { flex: none; appearance: none; width: 44px; height: 26px; border: 1px solid var(--line-2); background: var(--bg-3); border-radius: 20px; margin: 0; padding: 3px; cursor: pointer; }
+.notification-options input::after { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--fg-2); }
+.notification-options input:checked { background: var(--accent); }
+.notification-options input:checked::after { margin-left: auto; background: var(--on-accent); }
+.notification-options fieldset { margin: 6px 0 0; padding: 0; min-width: 0; border: 0; }
+.notification-options fieldset:disabled { opacity: .58; }
+.notification-options legend { padding: 0 0 6px; font: 12px var(--font-mono); color: var(--fg-2); }
+#axr-push-state { margin: 12px 0 0; color: var(--fg-1); }
 .segments { display: flex; margin: 0 16px 8px; padding: 2px; border-radius: var(--radius-m); background: var(--bg-3); }
 .segments button { flex: 1; min-height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--fg-1); font: 14px var(--font-ui); cursor: pointer; }
 .segments button[aria-pressed="true"] { background: var(--bg-2); box-shadow: var(--shadow-1); }

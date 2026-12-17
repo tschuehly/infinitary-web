@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Decision } from "../../src/access.ts";
-import { createApp } from "../../src/app.ts";
+import { createApp, type Options } from "../../src/app.ts";
 import { axi } from "../../src/axi.ts";
 import { sampleState } from "../sample.ts";
 
@@ -15,6 +15,7 @@ export function setUp(
   decision: (signedIn: boolean) => Decision = () => ({ allow: true, via: "tailnet" }),
   folder = mkdtempSync(join(tmpdir(), "infinitary-web-")),
   code?: string,
+  push?: Options["push"],
 ) {
   const file = join(folder, "state.json");
   const write = (state: object) => writeFileSync(file, JSON.stringify(state));
@@ -22,7 +23,8 @@ export function setUp(
   if (!existsSync(file) || code === undefined) write(sampleState());
   process.env.STANDIN_STATE = file;
   const logged: string[] = [];
-  const { app, token } = createApp({
+  const { app, token, stop } = createApp({
+    push,
     axi: axi(standin), taskRoot: folder, doorFolder: join(folder, "local-door"),
     lanKey: key, gate: async (_c, signedIn) => decision(signedIn), code,
     log: (line) => logged.push(line),
@@ -47,7 +49,7 @@ export function setUp(
         (argv[0] === "card" && ["act", "reply"].includes(argv[1] ?? "")) ||
         (argv[0] === "api" && argv.includes("--input") && !reading.has(argv[1] ?? "")),
     );
-  return { app, token, post, sent, inputs, changes, file, write, logged };
+  return { app, token, post, sent, inputs, changes, file, write, logged, stop };
 }
 
 /** The page's event stream; `until` forgets what it heard before, so each wait asks for a new event. */

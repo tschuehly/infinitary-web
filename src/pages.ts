@@ -394,8 +394,22 @@ export function conversationFragment(rounds: Round[], waiting: Row[], cardsOnly:
 type Row = { id: string; version: string; title: string; at: number; kind?: string; taskKey?: string };
 type Stage = { cards: Row[]; aside: Row[] };
 
-/** The whole page: top bar, the three tabs, the message box and the Conversation sheet. */
-export function homePage(stage: Stage | undefined, card: string): string {
+function alerts() {
+  const toggle = (id: string, label: string, hint: string) => `<label><span>${label}<small>${hint}</small></span><input type="checkbox" role="switch" id="axr-push-${id}" aria-label="${label}"${id === "master" ? "" : " checked disabled"}></label>`;
+  return `<dialog id="axr-notifications" aria-labelledby="axr-push-title">
+<div class="sheet-head"><h2 id="axr-push-title">Notifications on this phone</h2><button type="button" class="choice" data-close>Done</button></div>
+<div class="notification-options">
+<p>Get alerts right away when the page is in the background or closed. Card and reply text can appear on your lock screen.</p>
+${toggle("master", "Buzz this phone", "Only for this browser and address")}
+<fieldset disabled><legend>Notify me about</legend>
+${toggle("card", "New cards", "Decisions, finished work and notes")}
+${toggle("reply", "Answers to my replies", "A crewmate answers under a card")}
+${toggle("talk", "First mate’s answers", "Replies to messages sent from the web app")}
+<button type="button" class="choice" id="axr-push-test">Send a test</button></fieldset>
+<p id="axr-push-state" role="status">Off</p></div></dialog>`;
+}
+
+export function homePage(stage: Stage | undefined, card: string, push = false): string {
   const tab = (name: "home" | "tasks" | "activity" | "usage" | "admin", label: string) =>
     `<button type="button" role="tab" data-tab="${name}" aria-label="${label}" aria-selected="${name === "home"}">${icon(name)}${name === "admin" ? '<b class="badge" id="axr-admin-count" hidden></b>' : ""}</button>`;
   return `<div id="axr" data-stage="${escape(JSON.stringify(stage ?? null))}">
@@ -429,10 +443,11 @@ export function homePage(stage: Stage | undefined, card: string): string {
 ${capsule('id="axr-message"', "Message to your first mate", "Give your first mate a task", true)}
 </div>
 <dialog id="axr-sheet" aria-label="Conversation">
-<div class="sheet-head"><canvas class="first-mate" aria-label="First mate"></canvas><h2>Conversation</h2><button type="button" class="choice" data-close>Done</button></div>
+<div class="sheet-head"><canvas class="first-mate" aria-label="First mate"></canvas><h2>Conversation</h2>${push ? '<button type="button" id="axr-alerts" class="choice" aria-haspopup="dialog">Alerts</button>' : ""}<button type="button" class="choice" data-close>Done</button></div>
 <div class="segments"><button type="button" data-cv="all" aria-pressed="true">Everything</button><button type="button" data-cv="cards" aria-pressed="false">Cards</button></div>
 <div class="conversation-scroll"><div class="sheet-body"></div><div id="axr-sending"></div></div>
 </dialog>
+${push ? `${alerts()}<script src="/notifications.js"></script>` : ""}
 <dialog id="axr-record" aria-label="Task record">
 <div class="sheet-head"><h2>Task</h2><button type="button" class="choice" data-close>Done</button></div>
 <div class="sheet-body"></div>
