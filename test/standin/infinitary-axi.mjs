@@ -61,7 +61,7 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   // `events` are `inf:event` summaries, the payload as a JSON string; without any, a card changed.
   // `channels` are changes on their own channel, such as `inf:tasks`, which arrive with no `inf:event` beside them.
   const changes = now.channels ? now.channels.map((channel) => ({ cursor: revision, channel })) : (now.events ?? [undefined]).map((event) =>
-    event ? { cursor: revision, channel: "inf:event", summary: JSON.stringify(event) } : { cursor: revision, channel: "inf:cards" },
+    event ? { cursor: revision, channel: "inf:event", summary: JSON.stringify(event).slice(0, 160) } : { cursor: revision, channel: "inf:cards" },
   );
   print({ cursor: revision, changes: moved ? changes : [] });
 } else if (noun === "say") {
@@ -103,6 +103,16 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
   answer(state.quota ?? null);
 } else if (noun === "api" && verb === "inf:tasks:board") {
   answer(state.board ?? { projects: [], tasks: [] });
+} else if (noun === "api" && verb === "inf:tasks:crewmate:live") {
+  answer(state.live?.[id] ?? { taskId: id, text: "", since: null });
+} else if (noun === "api" && verb === "inf:cards:seen-update") {
+  const [cardId, lifecycle, update] = input();
+  const card = find(cardId);
+  if (card.lifecycleId === lifecycle && card.currentUpdateId === update && !card.currentUpdateSeen) {
+    card.currentUpdateSeen = true;
+    changed();
+  }
+  answer({ ok: true });
 } else if (noun === "api" && verb === "inf:tasks:detail") {
   answer(state.details?.[id] ?? { id, key: state.board.tasks.find((task) => task.id === id)?.key, cards: [], events: [] });
 } else if (noun === "task" && verb === "list") {

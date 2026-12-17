@@ -8,10 +8,10 @@
   "packageManager": "pnpm@11.27.0",
   "scripts": {
     "start": "node src/main.ts",
-    "test": "node --test 'test/*.test.ts'",
+    "test": "node --test --test-concurrency=3 'test/*.test.ts'",
     "typecheck": "tsc --noEmit",
     "check": "pnpm typecheck && pnpm test",
-    "check:preview-browser": "node --test 'test/browser/*.test.ts'",
+    "check:preview-browser": "node --test --test-concurrency=3 'test/browser/*.test.ts'",
     "preview:loopback": "node dev/preview.ts",
     "preview:certificate": "node dev/preview-certificate.ts"
   },

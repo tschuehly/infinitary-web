@@ -27,6 +27,7 @@ export function page(title: string, token: string, content: string, code = ""): 
 <script src="/theme.js"></script>
 <script src="/htmx.js" defer></script>
 <script src="/lanes.js" defer></script>
+<script src="/mate.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -87,7 +88,7 @@ const countOf = (count: number) => `${count} message${count === 1 ? "" : "s"}`;
  * The thread's latest line at the card's foot, which opens the thread again, and its messages, as the Mac
  * draws them (who, words, time). The page swaps both in when the thread changes.
  */
-function threadParts(replies: Reply[]): { cue: string; list: string } {
+function threadParts(replies: Reply[], updateId?: string): { cue: string; list: string } {
   const last = replies.at(-1);
   const cue = last
     ? `<button type="button" class="thread-cue" data-thread-cue aria-label="Show thread, ${countOf(replies.length)}"><span class="who" data-who="${escape(last.who)}">${escape(whoOf(last.who))}</span><span class="said">${escape(last.text)}</span><span class="count">${countOf(replies.length)}</span>${icon("show")}</button>`
@@ -98,10 +99,10 @@ function threadParts(replies: Reply[]): { cue: string; list: string } {
         `<div class="msg" data-who="${escape(reply.who)}"><span class="who">${escape(whoOf(reply.who))}</span><p>${escape(reply.text)} <time datetime="${escape(reply.at)}">${escape(clockOf(reply.at))}</time></p></div>`,
     )
     .join("");
-  return { cue, list: `<div class="thread-list" tabindex="-1">${rows}</div>` };
+  return { cue, list: `<div class="thread-list" tabindex="-1" data-update="${escape(updateId ?? "")}">${rows}</div>` };
 }
-export function threadFragment(replies: Reply[]): string {
-  const { cue, list } = threadParts(replies);
+export function threadFragment(replies: Reply[], updateId?: string): string {
+  const { cue, list } = threadParts(replies, updateId);
   return cue + list;
 }
 
@@ -109,13 +110,15 @@ export function threadFragment(replies: Reply[]): string {
  * The Mac's thread column (CardThread): a THREAD head with Collapse thread, and the messages. The reply
  * field and the choices are the card's own; while the thread shows they sit at its foot.
  */
-function threadColumn(replies: Reply[]): { cue: string; column: string } {
-  const { cue, list } = threadParts(replies);
+function threadColumn(replies: Reply[], updateId?: string): { cue: string; column: string } {
+  const { cue, list } = threadParts(replies, updateId);
   return {
     cue,
     column: `<aside class="thread" aria-label="Thread">
-<header class="thread-head"><span class="label">Thread</span><button type="button" class="thread-collapse" data-thread-collapse aria-label="Collapse thread" aria-keyshortcuts="Meta+Backslash Control+Backslash" title="Collapse thread">${icon("hide")}</button><button type="button" class="thread-done" data-thread-collapse>Done</button></header>
+<header class="thread-head"><span class="label">Thread</span><button type="button" class="thread-collapse" data-thread-collapse aria-label="Collapse thread" aria-keyshortcuts="Meta+Backslash Control+Backslash" title="Collapse thread">${icon("hide")}</button><button type="button" class="thread-done" data-thread-collapse>Card</button></header>
 ${list}
+<div class="work-line" role="status" hidden></div>
+<div class="live-words" hidden></div>
 </aside>`,
   };
 }
@@ -190,20 +193,21 @@ function body(card: Card, files: string): string {
 
 /** The card: its face (head, title, body, the thread's latest line), the thread column, the reply capsule and footer. */
 export function cardFragment(card: Card, taskKey: string | undefined, replies: Reply[]): string {
-  const kind = kindOf(card)[0]!.toUpperCase() + kindOf(card).slice(1);
+  const kind = card.actions.some((action) => action.effect?.kind === "merge") ? "Merge" : kindOf(card)[0]!.toUpperCase() + kindOf(card).slice(1);
   const meta = card.meta === "firstmate" ? "first mate" : (card.meta ?? "");
   const files = cardDownloads(card);
   const pictured = new Set(files.filter((file) => file.kind === "image").map((image) => image.digest));
   const attachments = files.filter((file) => file.kind === "file" && !pictured.has(file.digest));
   const owner = `card/${encodeURIComponent(card.id)}`;
   const notes = [
+    card.ended?.line ?? "",
     card.attachment ? "This card opens a browser: use Infinitary for it." : "",
     card.actions.some((action) => action.effect?.kind === "merge")
       ? "Checks and holds of this merge show only in Infinitary."
       : "",
   ].filter(Boolean);
   const width = card.width === "regular" || card.width === "full" ? card.width : "wide";
-  const { cue, column } = threadColumn(replies);
+  const { cue, column } = threadColumn(replies, card.currentUpdateId);
   const offer = secretOffer(card);
   // rest: beside the card on a wide window, behind its latest line on a phone; the page sets open or closed.
   return `<article class="card" data-width="${width}" data-thread="${replies.length ? "rest" : "none"}" data-axr-id="${escape(card.id)}" data-axr-version="${escape(versionOf(card))}">
@@ -214,17 +218,18 @@ export function cardFragment(card: Card, taskKey: string | undefined, replies: R
 ${taskKey ? `<span class="key">${escape(taskKey)}</span>` : ""}
 <span class="meta">${escape(meta)}</span>
 <span class="pin-room"></span>
-<button type="button" class="minus" data-axr-aside aria-label="Put aside">${icon("minus")}</button>
+${card.ended ? "" : `<button type="button" class="minus" data-axr-aside aria-label="Put aside">${icon("minus")}</button>`}
 </header>
 <h1>${escape(card.title)}</h1>
-${notes.map((note) => `<p class="note">${note}</p>`).join("")}
+${notes.map((note) => `<p class="note">${escape(note)}</p>`).join("")}
 ${body(card, downloads(owner, attachments))}
 ${offer ? secretFields(offer) : ""}
 ${steps(card)}
+<button type="button" class="work-cue" data-thread-cue hidden></button>
 ${cue}
 </div>
 ${column}
-${card.replies === false ? "" : capsule("data-axr-reply", "Reply to this card", "anything to add?")}
+${card.replies === false || card.ended ? "" : capsule("data-axr-reply", "Reply to this card", "anything to add?")}
 ${footer(card, offer?.pass)}
 </article>`;
 }
@@ -401,16 +406,17 @@ export function homePage(stage: Stage | undefined, card: string): string {
 <div class="side"><button type="button" class="aside" hidden></button></div>
 </div>
 <div class="logrow"><div id="axr-talk" hidden>
-<button type="button" id="axr-talk-open" aria-label="Open the conversation" aria-describedby="axr-talk-preview"><span id="axr-talk-preview"></span><span id="axr-talk-rounds" hidden></span></button>
+<button type="button" id="axr-talk-open" aria-label="Open the conversation" aria-describedby="axr-talk-preview"><canvas class="first-mate" aria-label="First mate"></canvas><span id="axr-talk-preview"></span><span class="talk-label">Talk</span><span id="axr-talk-rounds" hidden></span></button>
 </div><button type="button" id="axr-theme" aria-label="Switch to light mode">${icon("theme")}</button><button type="button" id="axr-fullscreen" aria-label="Enter fullscreen" hidden>⛶</button></div>
 <p id="axr-status" role="status" hidden></p>
 </nav>
 <p id="axr-reach" class="reach"${stage ? " hidden" : ""}>Infinitary is closed on the Mac</p>
 <p id="axr-off" class="off-line" hidden>Changes are off until this Mac is back.</p>
 <main data-view="home">
+<div id="axr-bars" aria-hidden="true"></div>
 <div id="axr-stage">${card}</div>
 <div id="axr-list" hidden></div>
-<p id="axr-empty" class="empty"${stage && !stage.cards.length ? "" : " hidden"}>No open cards. Nothing waits on you.</p>
+<p id="axr-empty" class="empty"${stage && !stage.cards.length ? "" : " hidden"}><canvas class="first-mate large" aria-label="First mate"></canvas>No open cards. Nothing waits on you.</p>
 </main>
 <main data-view="tasks" hidden></main>
 <main data-view="activity" hidden></main>
@@ -420,9 +426,9 @@ export function homePage(stage: Stage | undefined, card: string): string {
 ${capsule('id="axr-message"', "Message to your first mate", "Give your first mate a task", true)}
 </div>
 <dialog id="axr-sheet" aria-label="Conversation">
-<div class="sheet-head"><h2>Conversation</h2><button type="button" class="choice" data-close>Done</button></div>
+<div class="sheet-head"><canvas class="first-mate" aria-label="First mate"></canvas><h2>Conversation</h2><button type="button" class="choice" data-close>Done</button></div>
 <div class="segments"><button type="button" data-cv="all" aria-pressed="true">Everything</button><button type="button" data-cv="cards" aria-pressed="false">Cards</button></div>
-<div class="sheet-body"></div>
+<div class="conversation-scroll"><div class="sheet-body"></div><div id="axr-sending"></div></div>
 </dialog>
 <dialog id="axr-record" aria-label="Task record">
 <div class="sheet-head"><h2>Task</h2><button type="button" class="choice" data-close>Done</button></div>

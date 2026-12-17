@@ -35,7 +35,7 @@ a { color: var(--accent); }
 .strip button { position: relative; }
 .strip .badge { position: absolute; top: 1px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font: 600 11px/16px var(--font-mono); text-align: center; }
 .strip .badge[hidden] { display: none; }
-@media (max-width: 640px) {
+@media (width < 720px) {
   /* Share the two rows so the tabs can shrink between the pager and theme button. */
   .bar { display: grid; grid-template-columns: minmax(36px, max-content) 1fr auto auto; padding-inline: 6px; }
   .barrow, .logrow { display: contents; }
@@ -149,7 +149,7 @@ a { color: var(--accent); }
  * The card's thread, after the Mac's (CardThread): a column beside the card in the same container, one
  * hairline between them, that holds the messages with the reply field and the choices at its foot. A
  * collapsed thread is its latest line at the card's foot. On a phone the latest line opens the thread as
- * a full-screen sheet over the card. data-thread is none (no messages), rest (beside on a wide window,
+ * the back of the card. data-thread is none (no messages), rest (beside on a wide window,
  * behind the latest line on a phone), open or closed.
  */
 .thread { display: none; }
@@ -188,22 +188,96 @@ a { color: var(--accent); }
 /* After a plain space, which a line break swallows, so a time that wraps starts flush. */
 .msg time { font: 12.57px var(--font-mono); color: var(--fg-3); white-space: nowrap; }
 
-/* A phone: the open thread is the whole screen, the card's own reply field and choices at its foot. */
-@media (max-width: 719px) {
-  .card[data-thread="open"] { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; margin: 0; padding: env(safe-area-inset-top) 0 calc(10px + env(safe-area-inset-bottom)); border: 0; border-radius: 0; box-shadow: none; }
-  #axr-stage .card[data-thread="open"]::before, #axr-stage .card[data-thread="open"]::after, .card[data-thread="open"] > .face { display: none; }
-  .card[data-thread="open"] > .thread { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-  .card[data-thread="open"] .thread-head { padding: 10px 12px 8px 16px; }
-  .card[data-thread="open"] .thread-head .label { font-size: 12.57px; }
-  .card[data-thread="open"] .thread-collapse { display: none; }
-  .card[data-thread="open"] .thread-done { display: block; }
-  .card[data-thread="open"] > :is(.capsule, .actions) { flex: none; margin-inline: 14px; }
-  /* The questions are behind the sheet. Keep the stepper's space so the choices wrap as on the card. */
+/* One live card: the two edges behind it carry no duplicate controls or frames. */
+#axr-bars, .first-mate, .talk-label, #axr-sending, .draft-cue { display: none; }
+.conversation-scroll { display: contents; }
+.thread-open { position: relative; }
+.thread-open.working { border-color: var(--hot); box-shadow: 0 0 0 2px var(--hot-dim); }
+.thread-open.unread:not(.working)::after { content: ""; position: absolute; right: -2px; top: -2px; border: 2px solid var(--bg-2); border-radius: 50%; width: 8px; height: 8px; background: var(--accent); }
+.msg.fresh p { background: var(--accent-dim); border-radius: 6px; padding: 3px 6px; }
+.msg.fresh p::after { content: " NEW"; font: 11px var(--font-mono); color: var(--accent); }
+.work-line, .work-cue { font: 12.5px/1.5 var(--font-mono); color: var(--hot); text-align: left; overflow-wrap: anywhere; }
+.work-line { margin: 0 16px 10px; }
+.work-line::before, .work-cue::before { content: ""; display: inline-block; vertical-align: -.1em; margin-right: 7px; width: 8px; height: 8px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; }
+.saved { color: var(--fg-3); }
+.saved::before { border-color: currentColor; }
+.work-cue { cursor: pointer; display: block; width: 100%; padding: 8px 0; border: 0; border-top: 1px solid var(--line-1); background: transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.work-cue:not([hidden]) + .thread-cue, .card:is([data-thread="rest"], [data-thread="open"]) .work-cue { display: none; }
+.live-words { padding: 8px 10px; border-left: 2px solid var(--hot); background: var(--hot-dim); margin: 0 16px 10px; border-radius: 0 9px 9px 0; color: var(--fg-2); font-size: 14px; font-style: italic; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10em; overflow-y: auto; }
+.live-words::after { content: "▍"; color: var(--hot); font-style: normal; }
+#axr:has(#axr-reply-pill) #axr-pill { display: none; }
+.reply-pill { top: calc(var(--bar-h, 54px) + 6px); display: flex; align-items: center; gap: 8px; max-width: min(94vw, 460px); }
+.reply-pill strong { color: var(--accent); font: 600 11px var(--font-mono); letter-spacing: .06em; }
+.reply-pill span { overflow: hidden; text-overflow: ellipsis; }
+@media (width < 720px) {
+  #axr { max-width: none; }
+  #axr:has(main[data-view="home"]:not([hidden]) #axr-stage:not([hidden])) { height: 100dvh; overflow: clip; }
+  #axr > main[data-view="home"]:has(#axr-stage:not([hidden])) { display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; padding: 0 8px calc(8px + env(safe-area-inset-bottom)); overflow: clip; }
+  .bar, #axr-bars { flex: none; }
+  #axr-bars:not(:empty) { display: flex; gap: min(4px, var(--bar-gap)); margin: 0 6px 6px; }
+  #axr-bars i { flex: 1; height: 4px; background: var(--line-1); border-radius: 2px; }
+  #axr-bars .here { background: var(--fg-1); }
+  #axr-bars .unread { background: var(--accent); }
+  #axr-bars .working { background: var(--hot); }
+  #axr-bars .here:is(.working,.unread) { outline: 1px solid var(--fg-1); }
+  #axr-stage { position: relative; min-height: 0; flex: 1; isolation: isolate; overflow: visible; margin: 0; padding: 0; }
+  #axr-stage:empty { display: none; }
+  #axr-stage.more-after { margin-bottom: 8px; }
+  #axr-stage.two-after { margin-bottom: 16px; }
+  #axr-stage.more-after::before, #axr-stage.two-after::after { content: ""; position: absolute; inset: 8px 2.5% -8px; z-index: -1; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 18px; opacity: .8; }
+  #axr-stage.two-after::after { inset: 16px 5% -16px; opacity: .5; z-index: -2; }
+  #axr-stage .card { height: 100%; border: 1px solid var(--line-1); border-radius: 18px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scroll-padding-top: 52px; box-shadow: var(--shadow-card); padding: 0 14px 14px; }
+  /* A sideways scroller keeps its own touch action up to its nearest scrolling box. */
+  #axr-stage .card { touch-action: pan-y pinch-zoom; }
+  #axr-stage .card::before, #axr-stage .card::after { display: none; }
+  #axr-stage .card.dragging { user-select: none; }
+  #axr-stage .card.dragging .head::after, .card.dragging .thread-head::after { content: attr(data-direction); position: absolute; top: 100%; left: 16px; padding: 4px 10px; color: var(--fg-1); background: var(--bg-2); border: 2px solid; border-radius: 8px; font: 600 14px var(--font-mono); }
+  .card > .face > .head { position: sticky; top: 0; z-index: 1; margin: 0 -14px; padding: 12px 14px 8px; background: var(--bg-2); }
+  .card > .face > .thread-pin { top: 12px; }
+  .card:has(.chip[data-kind="ended"]) .thread-pin { padding-right: 0; }
+  .card > .face > h1 { margin-top: 4px; }
+  .card[data-thread="none"]:has(> [data-axr-reply], .work-cue:not([hidden])) :is(.thread-pin, .pin-room) { display: flex; }
+  .card[data-thread="open"] > .face, .card:not([data-thread="open"]) > .capsule, .card .thread-collapse { display: none; }
+  .card[data-thread="open"] [data-axr-keep] { display: none; }
+  .card:not([data-thread="open"]) > .draft-cue { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius-m); background: var(--accent-dim); color: var(--accent); font: 13px/1.5 var(--font-ui); text-align: left; cursor: pointer; }
+  .draft-cue span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-1); }
+  .card[data-thread="open"] > .thread, .card[data-thread] .work-cue:not([hidden]) { display: block; }
+  .card .thread-head { padding: 10px 0; position: sticky; top: 0; z-index: 1; background: var(--bg-2); }
+  .card .thread-head .label { font-size: 12.5px; }
+  .card .thread-done { display: block; }
+  .card .thread-list { padding: 4px 0 10px; overflow: visible; }
+  .card .work-line, .card .live-words { margin-inline: 0; }
+  .card .live-words { overflow: visible; max-height: none; }
+  .card .thread-list:empty::after { content: "No messages yet."; grid-column: 1 / -1; font-size: 14px; color: var(--fg-3); }
+  /* The stepper acts on the face. Keep its space so a flip never changes choice order. */
   .card[data-thread="open"] .stepper { visibility: hidden; }
-  /* A sticky bar would trap its status below the sheet, regardless of the status's own z-index. */
-  #axr:has(main:not([hidden]) #axr-stage:not([hidden]) .card[data-thread="open"]) .bar { position: static; z-index: auto; }
-  #axr:has(main:not([hidden]) #axr-stage:not([hidden]) .card[data-thread="open"]) #axr-status { position: fixed; top: calc(6px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6; margin: 0; max-width: calc(100vw - 24px); }
-  #axr:has(#axr-status:not([hidden])) .card[data-thread="open"] .thread-head { margin-top: calc(6px + var(--status-h, 0px)); }
+  #axr-talk-open { display: flex; align-items: center; gap: 6px; }
+  #axr-talk-preview { flex: 1; }
+  #axr-talk-preview:empty::after { content: "Message your first mate"; }
+  #axr-talk-preview .mark { display: none; }
+  #axr-talk-preview .mate .text { max-width: 100%; }
+  .talk-label { display: block; font: 11px var(--font-mono); border: 1px solid var(--line-1); border-radius: 8px; padding: 2px 6px; }
+  .first-mate { display: block; flex: none; width: 40px; height: 40px; }
+  #axr-talk .first-mate { margin-left: -6px; }
+  #axr-empty { margin: auto; }
+  .first-mate.large { width: 150px; height: 150px; margin: 0 auto 10px; }
+  #axr > #axr-foot { display: none; }
+  #axr-sheet { inset: env(safe-area-inset-top) 0 auto; margin: 0 auto; height: auto; max-height: calc(80dvh - env(safe-area-inset-top)); border: 0; border-bottom: 1px solid var(--line-1); border-radius: 0 0 20px 20px; box-shadow: var(--shadow-card); }
+  #axr-sheet .sheet-head { padding-top: 8px; gap: 6px; }
+  #axr-sheet .sheet-head h2 { margin-right: auto; }
+  #axr-sheet .segments, #axr-sheet .sheet-head { flex: none; }
+  #axr-sheet .conversation-scroll { display: block; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  #axr-sheet .sheet-body { padding-bottom: 0; overflow: visible; }
+  #axr-sheet #axr-foot { position: static; max-height: none; overflow: visible; padding: 0 10px 12px; border: 0; }
+  #axr-sheet #axr-message { border: 1px solid var(--line-1); background: var(--bg-2); padding-right: 5px; }
+  #axr-sheet #axr-sending:not(:empty) { display: block; padding: 0 16px 8px; font-size: 14px; }
+  #axr:has(.saved-draft) .talk-label::after { content: " · Draft"; color: var(--accent); }
+  #axr-sheet .pill { position: absolute; top: 55px; }
+  #axr-sheet #axr-status { margin-inline: auto; }
+  @media (prefers-reduced-motion: no-preference) {
+    #axr-sheet[open] { animation: talk-drop .24s ease-out; }
+    @keyframes talk-drop { from { transform: translateY(-100%); } }
+  }
 }
 /* A wider window: the thread is a column beside the card, as wide as the Mac makes it (40% of the room, 288 to 360px). */
 #axr { --thread-w: clamp(288px, 40vw, 360px); --thread-room: 0px; }
@@ -277,16 +351,17 @@ button:disabled, textarea:disabled { opacity: .45; cursor: default; }
 .row .open { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: 8px auto auto 1fr; align-items: center; column-gap: 8px; row-gap: 2px; padding: 10px 4px 10px 12px; border: 0; background: transparent; color: var(--fg-2); font: 15px/1.35 var(--font-ui); text-align: left; cursor: pointer; }
 .row .new { width: 7px; height: 7px; border-radius: 50%; background: transparent; }
 .row.unread .new { background: var(--accent); }
+.row.working .new { background: var(--hot); }
 .row .open .chip { font-size: 11px; padding: 4px 7px; }
 .row .open .chip { grid-column: 2; }
 .row .when { grid-column: 4; justify-self: end; font: 11.5px var(--font-mono); color: var(--fg-3); white-space: nowrap; }
 .row .title { grid-column: 2 / -1; min-width: 0; overflow-wrap: anywhere; color: var(--fg-1); }
-.row.unread .title { font-weight: var(--weight-medium); }
+.row.unread .title { font-weight: 600; }
 .row.away .open { opacity: .7; }
 .row .minus, .row .rowdone { flex: none; width: 44px; height: 44px; margin: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-2); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
 .fold > summary { padding: 12px 12px 6px; font: 11px var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--fg-3); cursor: pointer; }
 
-/* sticky first mate input and top-bar progress log */
+/* Wide-window first mate input and top-bar progress log. */
 #axr-foot { position: sticky; bottom: 0; z-index: 2; min-width: 0; padding: 3px 10px calc(3px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line-1); background: var(--bg-1); }
 #axr-foot:has(.saved-draft) { flex-direction: column; align-items: center; max-height: 45dvh; overflow-y: auto; }
 .saved-draft { width: min(1040px, 100%); padding: 6px; font-size: 14px; }

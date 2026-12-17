@@ -215,6 +215,26 @@ function grow(capsule) {
   field.style.height = "auto";
   if (field.scrollHeight) field.style.height = `${field.scrollHeight}px`;
   capsule.classList.toggle("ready", Boolean(textOf(capsule) || attachedTo(capsule).length));
+  const card = capsule.closest(".card");
+  if (card) discloseDraft(card);
+}
+
+// A front choice sends the words from the back too. Never preview the separate protected inputs.
+function discloseDraft(card) {
+  const reply = card.querySelector("[data-axr-reply]");
+  const words = textOf(reply);
+  const files = attachedTo(reply).length;
+  let cue = card.querySelector(":scope > .draft-cue");
+  if (!words && !files) return cue?.remove();
+  if (!cue) {
+    cue = el("button", "draft-cue");
+    cue.type = "button";
+    cue.dataset.threadCue = "";
+    card.querySelector(":scope > .actions").before(cue);
+  }
+  const ordinary = card.querySelector(".actions [data-axr-act]");
+  const label = card.querySelector("[data-axr-keep]") ? `With ${ordinary?.textContent ?? "reply"}` : "Sends with choice";
+  cue.replaceChildren(files ? "Send files first" : label, el("span", "", words), "Edit");
 }
 
 const sizeWords = (bytes) =>
@@ -317,6 +337,7 @@ async function sendCapsule(capsule) {
       clearCapsule(capsule);
       say("Reply sent.", true);
       readThread(card).catch(readFailed);
+      readHome().catch(readFailed);
     }
   } else {
     const visible = view === "home" && !inList() && byId("axr-stage").firstElementChild;
@@ -325,6 +346,7 @@ async function sendCapsule(capsule) {
     if (await submit("/say", { text, ...attachments, ...context })) {
       clearCapsule(capsule);
       say("");
+      if (phone()) capsule.querySelector("textarea").blur();
       pending.accepted = true;
       if (pendingTalk.includes(pending)) renderTalk();
       readTalk().catch(readFailed);
@@ -569,6 +591,7 @@ function frameMessage(event) {
   const card = frame?.closest(".card");
   if (!state || !card) return;
   if (data.type === "ready") {
+    frame.style.height = "";
     state.ready = true;
     state.readies += 1;
     toFrame(frame, { type: "theme", theme: pageTheme(), compact: compactText() });
@@ -580,6 +603,7 @@ function frameMessage(event) {
   if (data.type === "height") {
     const px = Number(data.px);
     if (Number.isFinite(px)) frame.style.height = `${Math.max(0, Math.min(Math.ceil(px), 100000))}px`;
+    if (px > 0 && visibleCard() === card) reportSeen(card, rowFor(shown));
   } else if (data.type === "answers") {
     state.reading = readingFrom(data);
     drawFooter(card);
@@ -604,6 +628,7 @@ function frameMessage(event) {
   } else if (data.type === "draft" && typeof data.words === "string") {
     const reply = card.querySelector("[data-axr-reply]");
     if (!reply) return;
+    if (phone() && !onBack(card)) setThread(card, "open");
     reply.querySelector("textarea").value = data.words.slice(0, 20000);
     grow(reply);
   } else if (data.type === "media" && typeof data.name === "string" && MEDIA_FILE.test(data.name)) {
@@ -624,6 +649,13 @@ const rowFor = (id) => stage?.cards.find((card) => card.id === id);
 const versionIn = (id) => rowFor(id)?.version;
 const current = () => (shown ? cards.get(shown) : undefined);
 
+// Ending a card can keep the offer while replacing its choices with Close.
+function needsRedraw(card) {
+  const row = rowFor(card.dataset.axrId);
+  return (Boolean(row?.version) && row.version !== card.dataset.axrVersion) ||
+    (row?.kind === "ended" && !card.querySelector('.head [data-kind="ended"]'));
+}
+
 // A draft may outlive its row. A new opening, even with the same id, is not its destination.
 function onStage(card) {
   const row = rowFor(card.dataset.axrId);
@@ -632,7 +664,7 @@ function onStage(card) {
 
 function updateControls(card) {
   const available = onStage(card);
-  const revised = available && versionIn(card.dataset.axrId) !== card.dataset.axrVersion;
+  const revised = available && needsRedraw(card);
   for (const control of card.querySelectorAll("[data-axr-aside], [data-axr-reply] .send, [data-axr-reply] .attach, [data-axr-act], [data-axr-keep], [data-axr-done]"))
     control.hidden = !available;
   // Leave the author's own hidden attributes intact.
@@ -775,7 +807,7 @@ function putPicks(body, picks) {
 
 /** Every scrollable place a redraw could move: the page, the card's ancestors and its body. */
 function scrollsOf(card) {
-  const places = [document.scrollingElement, card.querySelector(".body")];
+  const places = [document.scrollingElement, card, card.querySelector(".body")];
   for (let node = card.parentElement; node; node = node.parentElement) places.push(node);
   return places.filter(Boolean).map((node) => [node, node.scrollTop]);
 }
@@ -795,6 +827,7 @@ function redraw(card, fresh) {
     adopt(fresh);
     return fresh;
   }
+  if (onBack(card) && fresh.querySelector('.head [data-kind="ended"]')) setThread(card, "closed");
   const oldFrame = frameOf(card);
   // A framed body's picks and settings were read in its frame; a cleaned one's are read here.
   const carried = oldFrame ? frames.get(oldFrame)?.reading : { picks: picksOf(card.querySelector(".body")), staged: [] };
@@ -828,6 +861,7 @@ function redraw(card, fresh) {
     keepDraft(card, false);
     if (card.contains(reply)) reply.remove();
   }
+  discloseDraft(card);
   wireBody(freshBody);
   if (freshBody.matches(".framed")) startFrame(card, carried);
   else putPicks(freshBody, picks);
@@ -898,30 +932,42 @@ function readAhead(id) {
   );
 }
 
-/*
- * A card's thread, as on the Mac: beside the card on a window with room for both (720px and up), behind
- * its latest line on a phone, where that line opens it as a full-screen sheet. `data-thread` is none,
- * rest (the server's default), open or closed; only the person's own press and a new line change it.
- */
+/* The face and its back share the same actions and draft. A flip never moves the sealed frame. */
 const besideRoom = () => media("(min-width: 720px)");
+const phone = () => media("(width < 720px)");
 const threadShown = (card) => card.dataset.thread === "open" || (card.dataset.thread === "rest" && besideRoom());
-const sheetOpen = (card) => card?.dataset.thread === "open" && !besideRoom();
+const onBack = (card) => card?.dataset.thread === "open" && !besideRoom();
 function localTimes(node) {
   for (const time of node.querySelectorAll("time[datetime]")) time.textContent = clock(Date.parse(time.getAttribute("datetime")));
 }
+function threadScroller(card) {
+  return onBack(card) ? card : card.querySelector(".thread-list");
+}
 function threadToFoot(card) {
-  const list = card.querySelector(".thread-list");
-  if (list) list.scrollTop = list.scrollHeight;
+  if (!threadShown(card)) return;
+  const scroller = threadScroller(card);
+  scroller.scrollTop = scroller.scrollHeight;
 }
 function setThread(card, state) {
-  if (card.dataset.thread === "none" && state !== "open") return;
-  const field = card.querySelector("[data-axr-reply] textarea");
+  const opening = state === "open";
+  if (phone() && opening && !onBack(card)) card.frontTop = card.scrollTop;
   card.dataset.thread = state;
-  if (threadShown(card)) threadToFoot(card);
-  // A reply being typed keeps the caret; otherwise the control that undoes the move takes the focus.
-  if (field && document.activeElement === field) return;
-  const next = state === "closed" ? card.querySelector(".thread-cue") : card.querySelector(besideRoom() ? ".thread-collapse" : ".thread-done");
-  next?.focus({ preventScroll: true });
+  if (phone()) {
+    if (!media("(prefers-reduced-motion: reduce)")) {
+      card.animate([{ transform: `perspective(1400px) rotateY(${opening ? 90 : -90}deg)` }, { transform: "none" }],
+        { duration: 260, easing: "ease-out" });
+    }
+    if (!opening) card.scrollTop = card.frontTop ?? 0;
+    else if (card.querySelector(".capsule")) grow(card.querySelector(".capsule"));
+  }
+  if (opening) {
+    threadToFoot(card);
+    readAuthorLine(card);
+  }
+  if (visibleCard() === card) reportSeen(card, rowFor(shown));
+  if (card.querySelector("[data-axr-reply] textarea") === document.activeElement && !phone()) return;
+  const next = opening ? (besideRoom() ? ".thread-collapse" : ".thread-done") : ".thread-open";
+  card.querySelector(next)?.focus({ preventScroll: true });
 }
 
 const threadReads = new WeakMap();
@@ -942,27 +988,226 @@ function readThread(card) {
       fresh.innerHTML = html;
       const list = card.querySelector(".thread-list");
       const had = list.children.length;
-      // The list follows new lines only while the reader rests at its foot, as the Mac's does.
-      const follow = list.scrollHeight - list.scrollTop - list.clientHeight <= 24;
+      const scroller = threadScroller(card);
+      const follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 24;
       const cue = fresh.content.querySelector(".thread-cue");
       card.querySelector(".thread-cue").replaceWith(cue);
       const opener = card.querySelector(".thread-open");
-      if (!cue.hidden) opener.setAttribute("aria-label", cue.getAttribute("aria-label"));
-      list.replaceChildren(...fresh.content.querySelector(".thread-list").childNodes);
+      opener.setAttribute("aria-label", cue.getAttribute("aria-label") ?? "Start a thread");
+      const lines = fresh.content.querySelector(".thread-list");
+      list.dataset.update = lines.dataset.update;
+      list.replaceChildren(...lines.childNodes);
       localTimes(list);
       opener.querySelector(".n").textContent = list.children.length;
       if (list.children.length > had) {
         const mine = list.lastElementChild?.dataset.who === "captain";
         if (threadShown(card)) {
           if (follow || mine) threadToFoot(card);
-        } else if (!mine || besideRoom()) setThread(card, "open");
-        // A first reply needs the phone's thread icon, not a sheet over the card.
+        } else if (besideRoom() && visibleCard() === card) setThread(card, "open");
         else if (card.dataset.thread === "none") card.dataset.thread = "rest";
+        if (!mine) markAuthorLine(card);
       }
+      if (current() === card) syncAttention();
     }
   })().finally(() => threadReads.delete(card));
   threadReads.set(card, state);
   return state.promise;
+}
+
+/* ---------- released updates and the visible card's work ---------- */
+let mate;
+let mateBusy = false;
+const working = (row) => row?.mate ? (mateBusy ? "running" : undefined) : row?.working;
+function visibleCard() {
+  const card = current();
+  if (document.hidden || view !== "home" || inList() || (sheet.open && !docked()) || byId("axr-record").open) return;
+  if (card && card.parentElement === byId("axr-stage") && onStage(card) && !needsRedraw(card)) return card;
+}
+function readAuthorLine(card) {
+  if (!threadShown(card) || visibleCard() !== card) return;
+  card.querySelector(".thread-open").classList.remove("unread");
+  const line = card.querySelector(".thread-list .fresh");
+  if (line) setTimeout(() => line.classList.remove("fresh"), 4000);
+}
+function lastAuthorLine(list) {
+  const line = list?.lastElementChild;
+  return ["crewmate", "firstmate"].includes(line?.dataset.who) ? line : undefined;
+}
+function markAuthorLine(card) {
+  const line = lastAuthorLine(card.querySelector(".thread-list"));
+  if (!line) return;
+  line.classList.add("fresh");
+  card.querySelector(".thread-open").classList.add("unread");
+  readAuthorLine(card);
+}
+
+function updateDrawn(card, updateId) {
+  const list = card.querySelector(".thread-list");
+  if (list.dataset.update !== updateId) return false;
+  // The phone hides the face on a flip. Only a drawn answer counts there, not an empty thread.
+  if (onBack(card)) return lastAuthorLine(list)?.querySelector("p").getBoundingClientRect().height > 0;
+  const frame = frameOf(card);
+  return !frame || (frames.get(frame)?.ready && frame.getBoundingClientRect().height > 0);
+}
+const sightings = new Map();
+function reportSeen(card, row) {
+  if (!row.updateId || row.seen || !openingOf(row.version) || off || !window.requestAnimationFrame) return;
+  // Replies can change the update without changing the offer. Wait for the matching lines to
+  // draw and recheck after paint: neither a prefetch nor a card behind a modal counts.
+  if (!updateDrawn(card, row.updateId)) return;
+  const stamp = JSON.stringify([row.version, row.updateId]);
+  if (sightings.get(row.id) === stamp) return;
+  sightings.set(row.id, stamp);
+  markAuthorLine(card);
+  requestAnimationFrame(() => requestAnimationFrame(async () => {
+    if (sightings.get(row.id) !== stamp) return;
+    if (visibleCard() !== card || rowFor(shown)?.updateId !== row.updateId || rowFor(shown)?.seen || versionIn(shown) !== row.version ||
+        !card.getClientRects().length || !updateDrawn(card, row.updateId)) {
+      sightings.delete(row.id);
+      return;
+    }
+    try {
+      await post(`/cards/${encodeURIComponent(row.id)}/seen`, { version: row.version, updateId: row.updateId });
+      if (sightings.get(row.id) === stamp && rowFor(row.id)?.updateId === row.updateId) {
+        unread.delete(row.id);
+        drawPager();
+      }
+    } catch (error) {
+      if (sightings.get(row.id) === stamp) sightings.delete(row.id);
+      if (error.code === "NO_CHANNEL") setReach(CLOSED);
+    }
+  }));
+}
+function syncUnread(now) {
+  const open = new Set();
+  for (const row of [...now.cards, ...now.aside]) {
+    open.add(row.id);
+    if (row.updateId) {
+      if (row.seen) unread.delete(row.id);
+      else unread.add(row.id);
+    }
+  }
+  for (const id of unread) if (!open.has(id)) unread.delete(id);
+  for (const id of sightings.keys()) if (!open.has(id)) sightings.delete(id);
+}
+
+let watching;
+let lastLiveRead = -Infinity;
+function paintWork(card) {
+  const row = rowFor(card.dataset.axrId);
+  const activity = working(row);
+  const status = card.querySelector(".work-line");
+  const cue = card.querySelector(".work-cue");
+  const live = card.querySelector(".live-words");
+  const active = watching?.card === card ? watching : undefined;
+  const saved = !activity && row?.waitingAnswer;
+  const line = saved ? "Saved. Not picked up yet; the card comes back when the answer lands."
+    : activity === "starting" ? "Waking up…" : activity ? `working${active?.step ? ` · ${active.step}` : "…"}` : "";
+  const atFoot = onBack(card) && card.scrollHeight - card.scrollTop - card.clientHeight < 24;
+  for (const node of [status, cue]) {
+    node.hidden = !line;
+    node.classList.toggle("saved", Boolean(saved));
+    node.textContent = line;
+  }
+  card.querySelector(".thread-open").classList.toggle("working", Boolean(activity));
+  live.hidden = !active?.text;
+  live.textContent = active?.text ?? "";
+  if (atFoot) threadToFoot(card);
+}
+function requestWords(step = false) {
+  const target = watching;
+  if (!target || target.ended) return;
+  target.stepNeeded ||= step;
+  if (target.reading) {
+    target.dirty = true;
+    return;
+  }
+  if (target.timer) return;
+  // Coalesce a burst, retaining its trailing edge. Keep the time budget across card switches.
+  target.timer = setTimeout(async () => {
+    target.timer = undefined;
+    if (watching !== target || visibleCard() !== target.card) return;
+    lastLiveRead = performance.now();
+    const generation = target.generation;
+    const query = new URLSearchParams({ version: target.version, step: target.stepNeeded ? "1" : "0" });
+    const updatingStep = target.stepNeeded;
+    target.stepNeeded = false;
+    target.reading = true;
+    try {
+      const answer = await (await get(`/cards/${encodeURIComponent(target.card.dataset.axrId)}/live?${query}`)).json();
+      if (watching !== target || target.generation !== generation || visibleCard() !== target.card) return;
+      if (answer && answer.taskId !== target.taskId) return;
+      target.text = answer?.text;
+      if (updatingStep) target.step = answer?.step;
+      paintWork(target.card);
+    } catch (error) {
+      if (target === watching && generation === target.generation) readFailed(error);
+    } finally {
+      target.reading = false;
+      if (target === watching && target.dirty) {
+        target.dirty = false;
+        requestWords();
+      }
+    }
+  }, Math.max(0, Math.ceil(lastLiveRead + 1000 - performance.now())));
+}
+function liveChanged({ taskId, type }) {
+  if (!watching || watching.taskId !== taskId) return;
+  if (type !== "assistant_delta") {
+    watching.generation++;
+    watching.text = watching.step = "";
+    paintWork(watching.card);
+  }
+  if (["turn_end", "turn_failed", "task_finished"].includes(type)) {
+    clearTimeout(watching.timer);
+    watching.ended = true;
+    return;
+  }
+  if (watching.ended) {
+    watching.ended = false;
+    watching.timer = undefined;
+    watching.stepNeeded = true;
+  }
+  requestWords(type !== "assistant_delta");
+}
+function syncAttention(reset = false) {
+  const card = visibleCard();
+  const row = card && rowFor(shown);
+  const taskId = row?.working === "running" ? row.taskId : undefined;
+  if (watching && (reset || watching.card !== card || watching.taskId !== taskId || watching.version !== row?.version)) {
+    clearTimeout(watching.timer);
+    watching = undefined;
+  }
+  if (!card || !row) return;
+  if (threadShown(card) && card.querySelector(".thread-open.unread")) readAuthorLine(card);
+  if (taskId && !watching) {
+    watching = { card, taskId, version: row.version, generation: 0 };
+    requestWords(true);
+  }
+  paintWork(card);
+  reportSeen(card, row);
+}
+
+function replyPill(row) {
+  byId("axr-reply-pill")?.remove();
+  const pill = el("button", "pill reply-pill", el("strong", "", "REPLY"), el("span", "", row.title));
+  pill.type = "button";
+  pill.id = "axr-reply-pill";
+  pill.dataset.card = row.id;
+  pill.addEventListener("click", async () => {
+    pill.remove();
+    const away = stage.aside.find((one) => one.id === row.id);
+    if (openingOf((rowFor(row.id) ?? away)?.version) !== openingOf(row.version)) return;
+    if (sheet.open && !docked()) sheet.close();
+    if (byId("axr-record").open) byId("axr-record").close();
+    listing = fromList = false;
+    openTab("home");
+    if (away) await putAside(row.id, false);
+    else await show(row.id).catch(readFailed);
+    if (shown === row.id && openingOf(versionIn(shown)) === openingOf(row.version) && current()) setThread(current(), "open");
+  });
+  (byId("axr-record").open ? byId("axr-record") : sheet.open && !docked() ? sheet : root).append(pill);
+  setTimeout(() => pill.remove(), 5000);
 }
 
 let showing = 0;
@@ -972,7 +1217,7 @@ async function show(id) {
   const turn = ++showing;
   if (current() && shown !== id && !rowFor(shown) && !stage?.aside.some((row) => row.id === shown)) retire(shown);
   shown = id;
-  unread.delete(id);
+  if (!rowFor(id)?.updateId && view === "home" && !inList()) unread.delete(id);
   drawPager();
   const holder = byId("axr-stage");
   document.title = rowFor(id)?.title ?? "Home";
@@ -982,19 +1227,28 @@ async function show(id) {
   if (turn !== showing || !rowFor(id)) return;
   if (!held) adopt(card);
   // A card read ahead or answered earlier may have been revised, or have new thread lines, since.
-  else if (versionIn(id) && held.dataset.axrVersion !== versionIn(id)) {
+  else if (needsRedraw(held)) {
     const fresh = await fetchCard(id);
     if (turn !== showing || !rowFor(id) || held !== cards.get(id)) return;
     if (fresh) card = redraw(held, fresh);
   }
   // A card already there is left alone: putting it in again would reset its scroll and drop the focus in it.
-  if (holder.firstElementChild !== card || holder.childElementCount > 1) holder.replaceChildren(card);
+  if (holder.firstElementChild !== card || holder.childElementCount > 1) {
+    // Remount loads a new sandbox document; its predecessor's height and handshake do not count.
+    const frame = frameOf(card);
+    if (frame) {
+      Object.assign(frames.get(frame), { ready: false, loads: 0, readies: 0 });
+      frame.style.height = "";
+    }
+    holder.replaceChildren(card);
+  }
   applyKey(card);
   updateControls(card);
   threadToFoot(card);
   if (held) readThread(card).catch(readFailed);
   for (const capsule of card.querySelectorAll(".capsule")) grow(capsule);
   setOff(card);
+  syncAttention();
   readAhead(cardAfter(id));
 }
 
@@ -1007,37 +1261,69 @@ function pageBy(by) {
 function wireCardSwipes(holder) {
   let start;
   const options = { passive: true };
-  holder.addEventListener("touchstart", (event) => {
+  const cancel = () => {
+    if (!start) return;
+    const card = start.card;
+    card.classList.remove("dragging");
+    card.style.transform = "";
+    for (const header of card.querySelectorAll(".head, .thread-head")) delete header.dataset.direction;
     start = undefined;
+  };
+  holder.addEventListener("touchstart", (event) => {
+    cancel();
     const target = event.target;
     const card = current();
-    if (!card || inList() || sheetOpen(card) || event.touches.length !== 1 || target.closest("input, textarea, select, button, label, a, summary, [contenteditable], .thread")) return;
-    // A wide table or figure owns its horizontal scroll, even at its edges.
+    if (!card || inList() || (!phone() && target.closest(".thread")) || event.touches.length !== 1 || target.closest("input, textarea, select, button, label, a, summary, audio, video, [contenteditable]")) return;
     for (let node = target; node && node !== holder; node = node.parentElement) {
       if (node.scrollWidth > node.clientWidth && /^(auto|scroll)$/.test(getComputedStyle(node).overflowX)) return;
     }
     const { identifier, clientX, clientY } = event.touches[0];
-    start = { identifier, x: clientX, y: clientY, card };
+    start = { identifier, x: clientX, y: clientY, card, at: event.timeStamp };
   }, options);
   holder.addEventListener("touchmove", (event) => {
     if (!start) return;
     const touch = event.touches[0];
-    if (event.touches.length !== 1 || touch.identifier !== start.identifier) start = undefined;
-    else {
-      const dx = Math.abs(touch.clientX - start.x), dy = Math.abs(touch.clientY - start.y);
-      // Once a vertical scroll begins, a later change in direction is not a page swipe.
-      if (dy > 12 && dy > dx) start = undefined;
+    if (event.touches.length !== 1 || touch.identifier !== start.identifier) return cancel();
+    const dx = touch.clientX - start.x, dy = Math.abs(touch.clientY - start.y);
+    if (!start.dragging) {
+      if (Math.max(Math.abs(dx), dy) < 10) return;
+      if (Math.abs(dx) < dy * 1.5) return cancel();
+      start.dragging = true;
     }
+    if (!phone() || media("(prefers-reduced-motion: reduce)")) return;
+    const card = start.card;
+    const at = stage.cards.findIndex((one) => one.id === shown);
+    const edge = dx < 0 ? at === stage.cards.length - 1 : at === 0;
+    const offset = edge ? dx * .16 : dx;
+    card.querySelector(onBack(card) ? ".thread-head" : ".head").dataset.direction = edge ? "End" : dx < 0 ? "Next" : "Back";
+    card.classList.add("dragging");
+    card.style.transform = `translateX(${offset}px) rotate(${offset / 22}deg)`;
   }, options);
-  holder.addEventListener("touchcancel", () => { start = undefined; }, options);
+  holder.addEventListener("touchcancel", cancel, options);
   holder.addEventListener("touchend", (event) => {
     const from = start;
-    start = undefined;
+    const transform = from?.card.style.transform;
+    cancel();
     if (!from || event.touches.length || from.card !== current() || window.getSelection()?.isCollapsed === false) return;
     const touch = [...event.changedTouches].find((one) => one.identifier === from.identifier);
     if (!touch) return;
     const dx = touch.clientX - from.x, dy = touch.clientY - from.y;
-    if (Math.abs(dx) >= 55 && Math.abs(dx) >= Math.abs(dy) * 1.5) pageBy(dx < 0 ? 1 : -1);
+    const distance = Math.abs(dx);
+    const flick = distance > 30 && distance / Math.max(1, event.timeStamp - from.at) > .6;
+    const by = dx < 0 ? 1 : -1;
+    const at = stage.cards.findIndex((one) => one.id === shown);
+    const move = distance >= Math.abs(dy) * 1.5 && (phone() ? distance > 110 || flick : distance >= 55) && stage.cards[at + by];
+    if (!transform) {
+      if (move) pageBy(by);
+      return;
+    }
+    const end = move ? `translateX(${-by * 126}%) rotate(${-by * 14}deg)` : "none";
+    const slide = from.card.animate([{ transform }, { transform: end }], { duration: 165, easing: "ease-out", fill: "forwards" });
+    slide.onfinish = () => {
+      if (move && from.card === current() && view === "home" && !inList() && rowFor(move.id)) {
+        show(move.id).catch(readFailed).finally(() => slide.cancel());
+      } else slide.cancel();
+    };
   }, options);
 }
 
@@ -1104,7 +1390,7 @@ function icon(name) {
 }
 
 function listRow(row, away) {
-  const item = el("div", `row${unread.has(row.id) ? " unread" : ""}${row.id === lit ? " lit" : ""}${away ? " away" : ""}`);
+  const item = el("div", `row${working(row) ? " working" : ""}${unread.has(row.id) ? " unread" : ""}${row.id === lit ? " lit" : ""}${away ? " away" : ""}`);
   item.dataset.row = row.id;
   const when = new Date(row.at).toDateString() === new Date().toDateString() ? clock(row.at) : new Date(row.at).toLocaleDateString([], { day: "numeric", month: "short" });
   const kind = row.kind ?? "decision";
@@ -1116,6 +1402,11 @@ function listRow(row, away) {
     el("span", "key", row.taskKey ?? "first mate"),
     el("span", "when", row.at ? when : ""),
     el("span", "title", row.title));
+  const dot = open.querySelector(".new");
+  if (working(row) || unread.has(row.id)) {
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", working(row) ? (row.mate ? "First mate working" : "Crewmate working") : "Unread");
+  }
   open.type = "button";
   open.dataset.rowOpen = row.id;
   item.append(open);
@@ -1128,6 +1419,7 @@ function listRow(row, away) {
       done.append(icon("check"));
       item.append(done);
     }
+    if (row.kind === "ended") return item;
     const minus = el("button", "minus");
     minus.type = "button";
     minus.dataset.rowAside = row.id;
@@ -1196,6 +1488,15 @@ function drawPager(force = false) {
   if (onList || side) drawList();
   holder.classList.toggle("more-before", at > 0);
   holder.classList.toggle("more-after", at >= 0 && at < list.length - 1);
+  holder.classList.toggle("two-after", at >= 0 && at < list.length - 2);
+  const bars = byId("axr-bars");
+  bars.style.setProperty("--bar-gap", `${45 / Math.max(1, list.length)}%`);
+  bars.replaceChildren(...(onList ? [] : list.map((row) => {
+    const bar = el("i", working(row) ? "working" : unread.has(row.id) ? "unread" : "");
+    bar.classList.toggle("here", row.id === shown);
+    return bar;
+  })));
+  syncAttention();
 }
 
 /**
@@ -1236,12 +1537,25 @@ async function readHomeOnce() {
   const known = before ? [...was, ...idsOf(before.aside)] : idsOf(now.cards);
   const arrived = idsOf(now.cards).filter((id) => !known.includes(id));
   for (const id of arrived) unread.add(id);
-  for (const id of [...unread]) if (!idsOf(now.cards).includes(id)) unread.delete(id);
+  syncUnread(now);
+  const prior = new Map([...(before?.cards ?? []), ...(before?.aside ?? [])].map((row) => [row.id, row]));
+  const answers = [...now.cards, ...now.aside].filter((row) => {
+    const was = prior.get(row.id);
+    return was?.waitingAnswer && !row.waitingAnswer && row.kind !== "ended" && openingOf(was.version) === openingOf(row.version);
+  });
+  if (answers.length) mate?.receive();
+  if (arrived.some((id) => unread.has(id)) || answers.some((row) => row.id !== shown)) mate?.notice();
+  if (before && now.merged?.some((id) => !before.merged?.includes(id))) mate?.emote("celebrate");
+  mate?.state(mateBusy, now.crew ?? 0);
+  const answered = answers.find((row) => shown !== row.id || view !== "home" || inList() || document.hidden || (sheet.open && !docked()));
+  if (answered) replyPill(answered);
   const pill = byId("axr-pill");
   if (pill && !rowFor(pill.dataset.card)) pill.remove();
   if (arrived.length && view !== "home") showPill(arrived[0]);
   const open = new Map([...now.cards, ...now.aside].map((row) => [row.id, row]));
-  // Remove a departed form and its phone sheet before waiting for the next card, even mid-edit.
+  const replyNotice = byId("axr-reply-pill");
+  if (replyNotice && !open.has(replyNotice.dataset.card)) replyNotice.remove();
+  // Remove a departed form and its thread before waiting for the next card, even mid-edit.
   for (const [id, card] of cards) {
     const row = open.get(id);
     if (!row || openingOf(row.version) !== openingOf(card.dataset.axrVersion)) retire(id);
@@ -1255,11 +1569,10 @@ async function readHomeOnce() {
     for (const tile of sheet.querySelectorAll("[data-open-card]")) if (!open.has(tile.dataset.openCard)) tile.remove();
     drawConversation();
   }
-  const changed = (id) => Boolean(versionIn(id)) && cards.get(id).dataset.axrVersion !== versionIn(id);
   const holding = now.cards.filter((card) => card.holdsPlace).map((card) => card.id);
   const decide = () =>
     nextShown({ was, known, now: idsOf(now.cards), shown, answering: Boolean(shown) && busyWith(shown), unread: [...unread], holding });
-  const stale = (id) => !cards.has(id) || (id === shown && changed(id));
+  const stale = (id) => !cards.has(id) || (id === shown && needsRedraw(cards.get(id)));
 
   let next = decide();
   const fetched = next && stale(next) ? await fetchCard(next) : undefined;
@@ -1278,6 +1591,13 @@ async function readHomeOnce() {
     await show(next);
     if (arrived.includes(next)) current()?.classList.add("fresh");
   } else drawPager();
+  const active = current();
+  const row = rowFor(shown);
+  if (active && row) {
+    if (answers.some((one) => one.id === shown) || (row.updateId && row.updateId !== active.querySelector(".thread-list").dataset.update))
+      await readThread(active);
+    syncAttention();
+  }
 }
 
 function showPill(id) {
@@ -1307,7 +1627,6 @@ async function saveSecrets(card, button) {
   };
   const missing = fields.find((field) => !field.value);
   if (missing || !fields.length) {
-    if (sheetOpen(card)) setThread(card, "closed");
     refuse("Fill in each secret before saving.");
     missing?.focus();
     return;
@@ -1331,20 +1650,23 @@ async function saveSecrets(card, button) {
 }
 
 async function press(card, button) {
-  if (off || card.dataset.pressing || card !== current() || !onStage(card) || versionIn(shown) !== card.dataset.axrVersion) return;
+  if (off || card.dataset.pressing || card !== current() || !onStage(card) || needsRedraw(card)) return;
   card.dataset.pressing = "yes";
   try {
-    if (button.hasAttribute("data-axr-keep")) return await saveSecrets(card, button);
+    if (button.hasAttribute("data-axr-keep")) {
+      if (onBack(card)) return setThread(card, "closed");
+      return await saveSecrets(card, button);
+    }
     const reply = card.querySelector("[data-axr-reply]");
     const done = button.hasAttribute("data-axr-done");
     const frame = frameOf(card);
     // A framed body is read afresh at the tap, so a field its script just filled is sent as it is now.
     const collected = frame ? await collect(frame) : undefined;
-    if (frame && (card !== current() || !onStage(card) || versionIn(shown) !== card.dataset.axrVersion)) return;
+    if (frame && (card !== current() || !onStage(card) || needsRedraw(card))) return;
     const { pairs, missing } = frame ? summarize(collected.reading?.fields ?? []) : answers(card.querySelector(".body"));
     if (button.hasAttribute("data-axr-default") && missing.length) {
-      // A phone's thread sheet covers the questions: put it away so they show.
-      if (sheetOpen(card)) setThread(card, "closed");
+      // The questions live on the front, not the thread side.
+      if (onBack(card)) setThread(card, "closed");
       return say(`${MISSING} ${missing.join(", ")}`);
     }
     if (reply && attachedTo(reply).length) return say("Send your files first: a press carries words only.");
@@ -1400,7 +1722,7 @@ async function putAside(id, aside) {
       const at = stage.cards.findIndex((card) => card.id === id);
       const rest = stage.cards.filter((card) => card.id !== id);
       const next = departure(stage.cards.map((card) => card.id), rest.map((card) => card.id), id, [...unread]);
-      stage = { cards: rest, aside: [stage.cards[at], ...stage.aside] };
+      stage = { ...stage, cards: rest, aside: [stage.cards[at], ...stage.aside] };
       if (fromList) returnToList(next);
       await show(next);
     }
@@ -1425,23 +1747,40 @@ let conversationPages = 1;
 let conversationRevision = 0;
 let scrollConversationToEnd = false;
 
+// The phone scrolls messages and the composer together. Only the history can be morphed:
+// replacing the composer with it would discard the draft, files and selection.
+const talkScroller = () => sheet.querySelector(phone() ? ".conversation-scroll" : ".sheet-body");
+function placeComposer() {
+  const foot = byId("axr-foot");
+  if (phone()) sheet.querySelector(".conversation-scroll").append(foot);
+  else sheet.before(foot);
+  byId("axr-talk").hidden = !phone() && !serverTalk.length && !pendingTalk.length;
+  grow(byId("axr-message"));
+}
+function showConversationStatus() {
+  const status = byId("axr-status");
+  if (phone() && sheet.open) sheet.querySelector(".segments").after(status);
+  else byId("axr-bar").append(status);
+}
+
 async function readConversationHTML(keepPlace = false, toEnd = false) {
   const box = sheet.querySelector(".sheet-body");
+  const scroll = talkScroller();
   // Keep conversation fetches on their own replace queue so opens and tab switches cancel stale fetches instead of resolving early behind document.body.
   box.setAttribute("hx-sync", "this:replace");
   const revision = ++conversationRevision;
   const activeSegment = segment;
   if (toEnd) scrollConversationToEnd = true;
-  const fromEnd = box.scrollHeight - box.scrollTop;
-  const atEnd = fromEnd - box.clientHeight < 40;
+  const fromEnd = scroll.scrollHeight - scroll.scrollTop;
+  const atEnd = fromEnd - scroll.clientHeight < 40;
   await htmx.ajax("GET", `/fragments/conversation?segment=${activeSegment}&pages=${conversationPages}`, { source: box, target: box, swap: "innerMorph" });
   if (revision !== conversationRevision) return;
   more = box.querySelector("[data-cv-more]")?.dataset.cvMore === "true";
   const goEnd = scrollConversationToEnd || (!keepPlace && atEnd);
   scrollConversationToEnd = false;
   // Cards reads older rows in below Waiting on you, so holding the distance from the end would scroll that group away.
-  if (goEnd) box.scrollTop = box.scrollHeight;
-  else if (keepPlace && activeSegment === "all") box.scrollTop = box.scrollHeight - fromEnd;
+  if (goEnd) scroll.scrollTop = scroll.scrollHeight;
+  else if (keepPlace && activeSegment === "all") scroll.scrollTop = scroll.scrollHeight - fromEnd;
 }
 
 let talkMarkup;
@@ -1460,7 +1799,10 @@ function renderTalk() {
   const preview = latest?.querySelector(pending.length ? ".you" : ".mate") ?? latest?.querySelector(".you");
   byId("axr-talk-preview").replaceChildren(...(preview ? [preview.cloneNode(true)] : []));
   byId("axr-talk-rounds").replaceChildren(...rounds);
-  byId("axr-talk").hidden = !rounds.length;
+  const sending = byId("axr-sending");
+  sending.replaceChildren(...pending.map((round) => round.cloneNode(true)));
+  if (pending.length && sheet.open && phone()) talkScroller().scrollTop = talkScroller().scrollHeight;
+  byId("axr-talk").hidden = !rounds.length && !phone();
 }
 
 /** `heard` is how the Mac's own round will read, which may differ from the bubble shown meanwhile. */
@@ -1477,6 +1819,12 @@ function applyTalk(html) {
   fragment.innerHTML = html;
   if (!fragment.content.querySelector("[data-talk-count]")) return;
   talkMarkup = html;
+  const busy = fragment.content.querySelector("[data-talk-busy]").dataset.talkBusy === "true";
+  if (busy !== mateBusy) {
+    mateBusy = busy;
+    mate?.state(busy, stage?.crew ?? 0);
+    drawPager(true);
+  }
   serverTalk = [...fragment.content.querySelectorAll(".talk-round")];
   // The same words may have been sent before; only a new server round acknowledges a pending send.
   const matched = new Set();
@@ -1568,21 +1916,22 @@ function cardsView() {
 function drawConversation(keepPlace, toEnd = false) {
   if (window.htmx) return readConversationHTML(Boolean(keepPlace), toEnd).catch(readFailed);
   const box = sheet.querySelector(".sheet-body");
+  const scroll = talkScroller();
   if (toEnd) scrollConversationToEnd = true;
-  const fromEnd = box.scrollHeight - box.scrollTop;
-  const atEnd = fromEnd - box.clientHeight < 40;
+  const fromEnd = scroll.scrollHeight - scroll.scrollTop;
+  const atEnd = fromEnd - scroll.clientHeight < 40;
   box.replaceChildren(...(segment === "all" ? everything() : cardsView()));
   if (!box.childNodes.length) box.append(el("p", "empty", "Nothing said yet."));
   const goEnd = scrollConversationToEnd || (!keepPlace && atEnd);
   scrollConversationToEnd = false;
-  if (goEnd) box.scrollTop = box.scrollHeight;
-  else if (keepPlace && segment === "all") box.scrollTop = box.scrollHeight - fromEnd;
+  if (goEnd) scroll.scrollTop = scroll.scrollHeight;
+  else if (keepPlace && segment === "all") scroll.scrollTop = scroll.scrollHeight - fromEnd;
 }
 
 async function earlier() {
   const box = sheet.querySelector(".sheet-body");
   const oldest = window.htmx ? { at: 1, id: "older" } : newestFirst().at(-1);
-  if (box.scrollTop >= 40 || !more || reading || !oldest) return;
+  if (talkScroller().scrollTop >= 40 || !more || reading || !oldest) return;
   reading = true;
   const line = el("p", "time", "Reading earlier rounds…");
   box.prepend(line);
@@ -1602,6 +1951,9 @@ async function openConversation() {
     sheet.classList.add("dock");
     document.body.classList.add("docked");
   } else sheet.showModal();
+  showConversationStatus();
+  syncAttention();
+  if (phone()) grow(byId("axr-message"));
   try {
     await readRounds(undefined, true);
   } catch (failure) {
@@ -1691,11 +2043,13 @@ async function openRecord(key) {
     record.dataset.key = key;
     await htmx.ajax("GET", `/fragments/tasks/${encodeURIComponent(key)}`, { target: record.querySelector(".sheet-body"), swap: "innerMorph" });
     if (!record.open) record.showModal();
+    syncAttention();
     return;
   }
   const record = byId("axr-record");
   record.querySelector(".sheet-body").innerHTML = await (await get(`/fragments/tasks/${encodeURIComponent(key)}`)).text();
   record.showModal();
+  syncAttention();
 }
 
 /* Admin requests: the list, and the count on the tab. Words are set as text; the server draws the buttons. */
@@ -1839,7 +2193,7 @@ function inUse() {
     [...cards.values()].some((card) => card.dataset.pressing || hasSecrets(card) || card.contains(document.activeElement) && typingInBody(card)) ||
     (sheet.open && !docked()) ||
     byId("axr-record").open ||
-    sheetOpen(cardOpen)
+    onBack(cardOpen)
   );
 }
 
@@ -1848,6 +2202,7 @@ function keepPlace() {
   try {
     sessionStorage.setItem(RETURN, JSON.stringify({
       shown, listing, fromList, lit, y: scrollY,
+      cardTop: current()?.scrollTop ?? 0,
       body: current()?.querySelector(".body")?.scrollTop ?? 0,
     }));
   } catch {}
@@ -1874,6 +2229,7 @@ async function returnToPlace() {
   const set = () => {
     if (moved) return;
     const body = current()?.querySelector(".body");
+    if (current() && kept.cardTop !== undefined) current().scrollTop = kept.cardTop;
     if (body && body.scrollTop !== kept.body) body.scrollTop = kept.body;
     if (Math.abs(scrollY - kept.y) > 1) scrollTo(0, kept.y);
     if (performance.now() < until) requestAnimationFrame(set);
@@ -1901,6 +2257,13 @@ function swapWhenIdle(code) {
 
 if (root) {
   sheet = byId("axr-sheet");
+  if (phone()) placeComposer();
+  window.matchMedia?.("(width < 720px)").addEventListener("change", () => {
+    placeComposer();
+    showConversationStatus();
+    drawPager(true);
+    if (sheet.open) talkScroller().scrollTop = talkScroller().scrollHeight;
+  });
   wirePanels();
   // The thread's pinned icon sits just under the sticky top bar, whose height changes with its notices.
   const bar = byId("axr-bar");
@@ -1921,6 +2284,9 @@ if (root) {
     fullscreen.textContent = document.fullscreenElement ? "⤡" : "⛶";
   });
   stage = JSON.parse(root.dataset.stage);
+  if (window.IntersectionObserver) mate = window.axrFirstMate?.(root);
+  mate?.state(mateBusy, stage?.crew ?? 0);
+  if (stage) syncUnread(stage);
   const first = byId("axr-stage").querySelector(".card");
   if (first) {
     adopt(first);
@@ -1938,7 +2304,10 @@ if (root) {
   });
   showViews();
   if (railed()) readActivity(true).catch(readFailed);
+  byId("axr-record").addEventListener("close", () => syncAttention());
   sheet.addEventListener("close", () => {
+    showConversationStatus();
+    syncAttention();
     sheet.classList.remove("dock");
     document.body.classList.remove("docked");
   });
@@ -2006,12 +2375,12 @@ if (root) {
     attach(capsule, files).catch(() => say("That file could not be read."));
   });
 
-  // The Mac's key for the card's thread, Command or Control with backslash; Escape also closes a phone's sheet.
+  // The Mac's key for the card's thread, Command or Control with backslash; Escape also turns the card face up.
   document.addEventListener("keydown", (event) => {
     const card = view === "home" && !inList() ? current() : undefined;
-    if (!card || card.dataset.thread === "none") return;
+    if (!card || (card.dataset.thread === "none" && !phone()) || sheet.open && !docked() || byId("axr-record").open) return;
     const toggle = (event.metaKey || event.ctrlKey) && event.key === "\\";
-    if (toggle || (event.key === "Escape" && sheetOpen(card))) {
+    if (toggle || (event.key === "Escape" && onBack(card))) {
       event.preventDefault();
       event.stopPropagation();
       setThread(card, threadShown(card) ? "closed" : "open");
@@ -2027,7 +2396,7 @@ if (root) {
       else card.querySelector("[data-axr-keep]")?.click();
       return;
     }
-    if (view === "home" && !event.target.closest("textarea, input, select")) {
+    if (view === "home" && !event.target.closest("textarea, input, select, dialog")) {
       if (event.key === "Escape" && fromList && !inList()) return switchView();
       if ((event.key === "ArrowDown" || event.key === "ArrowUp") && inList()) {
         const opens = [...byId("axr-list").querySelectorAll(".open")].filter((one) => !one.closest("details:not([open])"));
@@ -2063,6 +2432,7 @@ if (root) {
       try { localStorage.setItem("axr-theme", next); } catch {}
       button.setAttribute("aria-label", next === "light" ? "Switch to dark mode" : "Switch to light mode");
       for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = next === "light" ? "#eef1f7" : "#05070d";
+      mate?.theme();
       themeFrames();
       return;
     }
@@ -2105,7 +2475,10 @@ if (root) {
     else if (data.rowAside) putAside(data.rowAside, true);
     else if (data.rowDone) doneFromList(data.rowDone);
     else if (!card) return;
-    else if (data.threadCue !== undefined) setThread(card, "open");
+    else if (data.threadCue !== undefined) {
+      setThread(card, "open");
+      if (button.classList.contains("draft-cue")) card.querySelector("[data-axr-reply] textarea")?.focus();
+    }
     else if (data.threadCollapse !== undefined) setThread(card, "closed");
     else if (card.querySelector(".body").contains(button)) {
       event.preventDefault();
@@ -2115,6 +2488,7 @@ if (root) {
       const reply = card.querySelector("[data-axr-reply]");
       if (action) press(card, action);
       else if (data.infDraft && reply) {
+        if (phone()) setThread(card, "open");
         reply.querySelector("textarea").value = data.infDraft;
         grow(reply);
         reply.querySelector("textarea").focus();
@@ -2124,7 +2498,8 @@ if (root) {
     else if (data.axrKeep || data.axrAct || data.axrDone !== undefined) press(card, button);
   });
 
-  sheet.querySelector(".sheet-body").addEventListener("scroll", () => earlier(), { passive: true });
+  for (const scroller of sheet.querySelectorAll(".sheet-body, .conversation-scroll"))
+    scroller.addEventListener("scroll", () => earlier(), { passive: true });
 
   async function refreshThread() {
     if (homeReading) await homeReading;
@@ -2141,6 +2516,12 @@ if (root) {
   // Native EventSource reconnects independently of the log DOM. Each new stream receives a fresh snapshot from the server.
   const events = new EventSource("/events");
   const on = (name, read) => events.addEventListener(name, (event) => read(event).catch(readFailed));
+  events.addEventListener("live", (event) => liveChanged(JSON.parse(event.data)));
+  events.addEventListener("emote", (event) => mate?.emote(JSON.parse(event.data).emote));
+  on("sync", async () => {
+    if (homeReading) await homeReading;
+    syncAttention(true);
+  });
   on("cards", readHome);
   on("thread", refreshThread);
   on("talk", async (event) => {
@@ -2173,6 +2554,9 @@ if (root) {
   window.addEventListener("online", catchUp);
   window.addEventListener("offline", () => setReach(LOST));
   events.addEventListener("ping", () => { if (off && byId("axr-reach").textContent.startsWith(LOST)) catchUp(); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) catchUp(); });
+  document.addEventListener("visibilitychange", () => {
+    syncAttention();
+    if (!document.hidden) catchUp();
+  });
   readTalk().catch(readFailed);
 }

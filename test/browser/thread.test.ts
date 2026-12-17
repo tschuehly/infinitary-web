@@ -10,7 +10,7 @@ import { sampleState } from "../sample.ts";
 import { setUp } from "../support/app.ts";
 
 // User request: "Make the crewmate thread chat in infinitary-web side panel like in the mac app", and on a
-// phone the panel must stay usable (a full-width sheet). The Mac (CardThread, threadGeometry) draws the thread
+// phone the approved deck flips to the thread with the field immediately below the last line. The Mac (CardThread, threadGeometry) draws the thread
 // as a column beside the card in the same container, 40% of the room held between 288 and 360px, with the
 // reply field and the card's choices at its foot; Collapse thread folds it into the card's latest line, and any
 // new line opens it again.
@@ -29,7 +29,7 @@ const box = (page: Page, selector: string) =>
   }) as Promise<Box | null>;
 const overflows = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
-test("a card's thread opens beside it on a wide window and as a full-screen sheet on a phone", { timeout: 60000 }, async () => {
+test("a card's thread opens beside it on a wide window and on the back of a phone card", { timeout: 60000 }, async () => {
   using fixture = mkdtempDisposableSync(join(tmpdir(), "web-thread-"));
   const { app, write } = setUp(undefined, fixture.path);
   const lines = [...thread];
@@ -104,39 +104,49 @@ test("a card's thread opens beside it on a wide window and as a full-screen shee
     assert.ok(opener && opener.top >= 0 && opener.bottom <= 851, "the thread's icon shows in the card's head without scrolling");
     assert.equal(await phone.locator("#axr-stage .thread-open").innerText(), "5", "it carries the message count");
     // Captain: "can you make the thread icon sticky": it stays under the top bar while the card scrolls.
-    await phone.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const front = (await box(phone, "#axr-stage .card"))!;
+    const position = await phone.locator(".card").evaluate((card) => card.scrollTop = card.scrollHeight);
     const bar = (await box(phone, "#axr-bar"))!;
     const pinned = (await box(phone, "#axr-stage .thread-open"))!;
-    assert.ok(await phone.evaluate(() => scrollY > 300), "the card's head scrolled out of view");
-    assert.ok(pinned.top >= bar.bottom && pinned.top - bar.bottom <= 12 && pinned.right <= 393, `the icon stays just under the bar, ${pinned.top - bar.bottom}px below it`);
+    assert.ok(position > 300 && await phone.locator(".card").evaluate((card) => card.scrollTop > 100), "the body scrolled");
+    assert.ok(pinned.top >= bar.bottom && pinned.top - bar.bottom <= 24 && pinned.right <= 393, `the icon stays just under the bar, ${pinned.top - bar.bottom}px below it`);
     await phone.locator("#axr-stage .thread-open").tap();
-    const sheet = (await box(phone, "#axr-stage .card"))!;
-    assert.deepEqual([sheet.left, sheet.top, sheet.width, sheet.height], [0, 0, 393, 851], "the thread opens as a sheet over the whole screen");
+    const waitForFlip = () => phone.locator(".card").evaluate(async (card) => { for (const animation of card.getAnimations()) await animation.finished; });
+    await waitForFlip();
+    const back = (await box(phone, "#axr-stage .card"))!;
+    assert.deepEqual(back, front, "both sides share the deck frame");
+    const last = (await box(phone, ".msg:last-child p"))!;
+    const reply = (await box(phone, "[data-axr-reply]"))!;
+    assert.ok(reply.top >= last.bottom && reply.top <= last.bottom + 16);
+    assert.ok((await box(phone, ".card .actions"))!.top >= reply.bottom);
     assert.equal(await phone.locator("#axr-stage .face").isVisible(), false);
     assert.equal(await phone.locator(".thread-list .msg").count(), 5);
     for (const selector of ["#axr-stage .thread-list", "#axr-stage [data-axr-reply] textarea", "#axr-stage [data-axr-default]", "#axr-stage .thread-done"]) {
       const part = (await box(phone, selector))!;
-      assert.ok(part && part.left >= 0 && part.right <= 393 && part.top >= 0 && part.bottom <= 851, `${selector} is on screen in the sheet`);
+      assert.ok(part && part.left >= 0 && part.right <= 393 && part.top >= 0 && part.bottom <= 851, `${selector} is on screen on the back`);
     }
     assert.equal(await overflows(phone), false);
 
     await phone.locator("#axr-stage .thread-done").tap();
-    assert.equal(await box(phone, "#axr-stage .thread"), null, "Done puts the sheet away");
+    await waitForFlip();
+    assert.equal(await box(phone, "#axr-stage .thread"), null, "Card returns to the front");
     assert.ok(await phone.locator("#axr-stage .face").isVisible());
     await phone.locator("#axr-stage .thread-cue").tap();
+    await waitForFlip();
     assert.ok(await phone.locator("#axr-stage .thread").isVisible(), "the latest line at the card's foot opens it too");
     await phone.locator("#axr-stage .thread-done").tap();
+    await waitForFlip();
 
     answer("The phone list is kept too.");
     await phone.evaluate(() => dispatchEvent(new Event("online")));
-    await phone.locator("#axr-stage .thread").waitFor();
-    assert.equal((await box(phone, "#axr-stage .card"))!.height, 851, "an answer that arrives opens the sheet with it");
+    await phone.locator("#axr-stage .thread-open.unread").waitFor();
+    assert.ok(await phone.locator(".face").isVisible(), "an answer marks the speech pill without taking over");
     assert.equal(await phone.locator(".thread-list .msg").count(), 6);
     assert.equal(await phone.locator("#axr-stage .thread-open").innerText(), "6", "the head's count follows the thread");
   } finally { await phoneBrowser.close(); }
 });
 
-// Web refusal report: a failed reply needs a visible reason even on top of the full-screen phone thread.
+// Web refusal report: a failed reply needs a visible reason even on top of the phone thread.
 test("reply feedback stays visible in the open phone thread without covering its messages", async () => {
   using fixture = mkdtempDisposableSync(join(tmpdir(), "web-thread-"));
   let expired = false;
@@ -158,7 +168,7 @@ test("reply feedback stays visible in the open phone thread without covering its
     assert.ok(await notice.evaluate((node) => {
       const rect = node.getBoundingClientRect();
       return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === node;
-    }), "the sheet must not hide the submission result");
+    }), "the back must not hide the submission result");
     assert.ok((await box(page, "#axr-status"))!.bottom <= (await box(page, ".thread-list"))!.top);
     assert.match(await notice.innerText(), /sign in/i);
   } finally { await browser.close(); }
