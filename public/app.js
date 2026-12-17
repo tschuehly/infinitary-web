@@ -135,7 +135,7 @@ const LOST = "This Mac is out of reach";
 let off = false;
 
 function setOff(node) {
-  for (const control of node.querySelectorAll(".capsule textarea, .capsule button, .choice, .minus, .rowdone, .aside"))
+  for (const control of node.querySelectorAll(".capsule textarea, .capsule button, .choice, .minus, .rowdone, .aside, .deck-aside"))
     if (!control.matches("[data-close]")) control.disabled = off;
 }
 function setReach(problem) {
@@ -1024,7 +1024,7 @@ let mateBusy = false;
 const working = (row) => row?.mate ? (mateBusy ? "running" : undefined) : row?.working;
 function visibleCard() {
   const card = current();
-  if (document.hidden || view !== "home" || inList() || (sheet.open && !docked()) || byId("axr-record").open || byId("axr-notifications")?.open) return;
+  if (document.hidden || view !== "home" || inList() || moreOpen() || (sheet.open && !docked()) || byId("axr-record").open || byId("axr-notifications")?.open) return;
   if (card && card.parentElement === byId("axr-stage") && onStage(card) && !needsRedraw(card)) return card;
 }
 function readAuthorLine(card) {
@@ -1392,6 +1392,8 @@ function switchView() {
     try { localStorage.setItem(VIEW_KEY, listing ? "list" : "stack"); } catch {}
   }
   if (listing) lit = shown;
+  // The phone's count is the only way to the aside cards, so the list opens with them unfolded.
+  if (listing && phone() && stage?.aside.length) asideOpen = true;
   drawPager(true);
 }
 
@@ -1503,7 +1505,9 @@ function drawPager(force = false) {
   const count = byId("axr-list-switch");
   count.textContent = onList ? `${list.length} ${list.length === 1 ? "card" : "cards"}` : at >= 0 && list.length > 1 ? `${at + 1}/${list.length}` : `${list.length}`;
   count.classList.toggle("back", fromList && !onList);
-  count.setAttribute("aria-label", fromList && !onList ? "Back to list" : onList ? "Show one card" : "Show all cards as a list");
+  if (aside) count.dataset.aside = String(aside);
+  else delete count.dataset.aside;
+  count.setAttribute("aria-label", `${fromList && !onList ? "Back to list" : onList ? "Show one card" : "Show all cards as a list"}${aside ? `, ${aside} put aside` : ""}`);
   const previous = pager.querySelector('[data-page="-1"]');
   const next = pager.querySelector('[data-page="1"]');
   previous.disabled = at <= 0;
@@ -1529,6 +1533,86 @@ function drawPager(force = false) {
     bar.classList.toggle("here", row.id === shown);
     return bar;
   })));
+  syncAttention();
+  drawDeck();
+}
+
+/*
+ * The phone's one bar. It reads the visible card, never owns state: the key and kind come from the
+ * card's head, the thread count and its marks from the card's thread icon, put aside from its minus.
+ * The card's own copies are hidden on a phone, so a press here acts through the same code.
+ */
+const TITLES = { tasks: "Tasks", activity: "Activity", usage: "Usage", admin: "Admin" };
+function drawDeck() {
+  const bar = byId("axr-bar");
+  const card = view === "home" && !inList() ? current() : undefined;
+  const key = byId("axr-deck-title").querySelector(".deck-key");
+  const kind = byId("axr-deck-title").querySelector(".deck-kind");
+  const chip = card?.querySelector(".head .chip");
+  key.textContent = view !== "home" ? TITLES[view] : inList() ? "All cards" : card?.querySelector(".head .key")?.textContent ?? "";
+  kind.textContent = chip?.textContent ?? "";
+  kind.dataset.kind = chip?.dataset.kind ?? "";
+  bar.querySelector("[data-deck-home]").hidden = view === "home";
+  const opener = card?.querySelector(".thread-open");
+  const shownThread = Boolean(opener) && (card.dataset.thread !== "none" || card.querySelector(":scope > [data-axr-reply]") || !card.querySelector(".work-cue")?.hidden);
+  const thread = byId("axr-deck-thread");
+  thread.hidden = !shownThread;
+  if (shownThread) {
+    // 99+ keeps the button 44px wide, so a long count never squeezes the key beside it.
+    const count = Number(opener.querySelector(".n").textContent);
+    thread.querySelector(".n").textContent = count > 99 ? "99+" : String(count);
+    thread.classList.toggle("unread", opener.classList.contains("unread"));
+    thread.classList.toggle("working", opener.classList.contains("working"));
+    thread.setAttribute("aria-label", onBack(card) ? "Show card" : opener.getAttribute("aria-label"));
+  }
+  const minus = card?.querySelector("[data-axr-aside]");
+  const aside = byId("axr-deck-aside");
+  aside.hidden = !minus || minus.hidden;
+  aside.disabled = off;
+  const detail = byId("axr-more-detail");
+  const words = [card?.querySelector(".head .model")?.textContent, card?.querySelector(".head .meta")?.textContent].filter(Boolean).join(" · ");
+  detail.textContent = words;
+  detail.hidden = !words;
+}
+let deckDrawing = false;
+function redrawDeck() {
+  if (deckDrawing) return;
+  deckDrawing = true;
+  queueMicrotask(() => {
+    deckDrawing = false;
+    drawDeck();
+  });
+}
+
+/* More: the panel under the bar with the screens, Talk, theme and fullscreen. Back, Escape or a tap outside closes it. */
+let moreFrom;
+let skipPop = false;
+/** Going back through history drops focus, so the element More gives it to waits for that move to end. */
+let focusAfterPop;
+function moreOpen() {
+  return byId("axr-bar")?.classList.contains("more-open") ?? false;
+}
+function openMore() {
+  if (!phone() || moreOpen()) return;
+  moreFrom = document.activeElement;
+  byId("axr-bar").classList.add("more-open");
+  byId("axr-more-open").setAttribute("aria-expanded", "true");
+  history.pushState({ tab: view, more: true }, "", location.href);
+  (byId("axr-bar").querySelector('.strip [aria-selected="true"]') ?? byId("axr-more-open")).focus({ preventScroll: true });
+  drawDeck();
+}
+/** `back` is false when the history entry More pushed is already gone or about to be replaced. */
+function closeMore({ back = true, restore = true } = {}) {
+  if (!moreOpen()) return;
+  byId("axr-bar").classList.remove("more-open");
+  byId("axr-more-open").setAttribute("aria-expanded", "false");
+  const target = restore ? (moreFrom?.isConnected && moreFrom !== document.body ? moreFrom : byId("axr-more-open")) : undefined;
+  target?.focus({ preventScroll: true });
+  if (back && history.state?.more) {
+    skipPop = true;
+    focusAfterPop = target;
+    history.back();
+  }
   syncAttention();
 }
 
@@ -1978,6 +2062,7 @@ async function earlier() {
 }
 
 async function openConversation() {
+  closeMore({ restore: false });
   conversationPages = 1;
   if (docked()) {
     if (!sheet.open) sheet.show();
@@ -2093,6 +2178,8 @@ async function readAdminCount() {
   const { count } = await (await get("/admin/count")).json();
   badge.textContent = count > 99 ? "99+" : String(count ?? "");
   badge.hidden = !count;
+  byId("axr-more-open").querySelector(".dot").hidden = !count;
+  byId("axr-more-open").setAttribute("aria-label", count ? `More, ${count} admin ${count === 1 ? "request waits" : "requests wait"}` : "More");
 }
 async function readAdmin() {
   await htmx.ajax("GET", "/fragments/admin", { target: document.querySelector('[data-view="admin"]'), swap: "innerMorph" });
@@ -2293,12 +2380,22 @@ if (root) {
   sheet = byId("axr-sheet");
   if (phone()) placeComposer();
   window.matchMedia?.("(width < 720px)").addEventListener("change", () => {
+    closeMore({ restore: false });
     placeComposer();
     showConversationStatus();
     drawPager(true);
     if (sheet.open) talkScroller().scrollTop = talkScroller().scrollHeight;
   });
   wirePanels();
+  // Before the card's own Escape: it closes More first.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !moreOpen()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeMore();
+  }, true);
+  if (window.MutationObserver)
+    new MutationObserver(redrawDeck).observe(byId("axr-stage"), { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-thread", "hidden", "disabled", "aria-label"] });
   // The thread's pinned icon sits just under the sticky top bar, whose height changes with its notices.
   const bar = byId("axr-bar");
   if (window.ResizeObserver) {
@@ -2359,7 +2456,23 @@ if (root) {
     history.replaceState({ tab: "home" }, "", "/");
   } else returnToPlace().catch(readFailed);
   window.addEventListener("message", frameMessage);
-  window.addEventListener("popstate", () => openTab(["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname) ? location.pathname.slice(1) : "home", false));
+  window.addEventListener("popstate", () => {
+    if (skipPop) {
+      skipPop = false;
+      const target = focusAfterPop;
+      focusAfterPop = undefined;
+      // The browser clears focus a few milliseconds after this event, so ask again over the next frames.
+      let frames = 3;
+      const restore = () => {
+        target?.focus({ preventScroll: true });
+        if (--frames) requestAnimationFrame(restore);
+      };
+      requestAnimationFrame(restore);
+      return;
+    }
+    if (moreOpen()) return closeMore({ back: false });
+    openTab(["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname) ? location.pathname.slice(1) : "home", false);
+  });
   if (["/tasks", "/activity", "/usage", "/admin"].includes(location.pathname)) openTab(location.pathname.slice(1), false);
   // The cursor left a body field: a revision it held back draws now.
   root.addEventListener("focusout", () => {
@@ -2461,8 +2574,21 @@ if (root) {
   });
 
   root.addEventListener("click", (event) => {
+    if (moreOpen() && !event.target.closest(".strip, #axr-more, #axr-more-open")) closeMore({ restore: !event.target.closest("button") });
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.id === "axr-more-open") return moreOpen() ? closeMore() : openMore();
+    if (button.id === "axr-deck-thread") {
+      const open = current();
+      if (open) setThread(open, threadShown(open) ? "closed" : "open");
+      return;
+    }
+    if (button.id === "axr-deck-aside") {
+      const open = current();
+      if (open && onStage(open)) putAside(open.dataset.axrId, true);
+      return;
+    }
+    if (button.dataset.deckHome !== undefined) return openTab("home");
     if (button.id === "axr-fullscreen") {
       const action = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
       action.catch(() => say("Fullscreen is unavailable in this browser."));
@@ -2483,7 +2609,14 @@ if (root) {
     const card = button.closest(".card");
     const capsule = button.closest(".capsule");
     if (data.admin) decideAdmin(button);
-    else if (data.tab) openTab(data.tab);
+    else if (data.tab) {
+      if (moreOpen()) {
+        // The entry More pushed becomes the screen's, so Back returns to where the page was.
+        if (history.state?.more) history.replaceState({ tab: data.tab }, "", data.tab === "home" ? "/" : `/${data.tab}`);
+        closeMore({ back: false, restore: false });
+        openTab(data.tab, false);
+      } else openTab(data.tab);
+    }
     else if (data.close !== undefined) button.closest("dialog").close();
     else if (data.cv) {
       segment = data.cv;

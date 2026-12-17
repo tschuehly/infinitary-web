@@ -99,18 +99,18 @@ test("a card's thread opens beside it on a wide window and on the back of a phon
     await phone.goto(url);
     await phone.locator("#axr-stage .card").waitFor();
     assert.equal(await box(phone, "#axr-stage .thread"), null, "on a phone the card shows first, its thread behind the latest line");
-    // Captain on the phone pictures: "an icon is missing to open the thread on mobile".
-    const opener = (await box(phone, "#axr-stage .thread-open"))!;
-    assert.ok(opener && opener.top >= 0 && opener.bottom <= 851, "the thread's icon shows in the card's head without scrolling");
-    assert.equal(await phone.locator("#axr-stage .thread-open").innerText(), "5", "it carries the message count");
-    // Captain: "can you make the thread icon sticky": it stays under the top bar while the card scrolls.
+    // Captain on the phone pictures: "an icon is missing to open the thread on mobile". The one bar carries it.
+    const opener = (await box(phone, "#axr-deck-thread"))!;
+    const bar = (await box(phone, "#axr-bar"))!;
+    assert.ok(opener && opener.top >= 0 && opener.bottom <= bar.bottom && opener.width >= 44 && opener.height >= 44, "the thread's icon is a 44px target in the bar");
+    assert.equal(await phone.locator("#axr-deck-thread").innerText(), "5", "it carries the message count");
+    // It stays in the fixed bar while the card scrolls.
     const front = (await box(phone, "#axr-stage .card"))!;
     const position = await phone.locator(".card").evaluate((card) => card.scrollTop = card.scrollHeight);
-    const bar = (await box(phone, "#axr-bar"))!;
-    const pinned = (await box(phone, "#axr-stage .thread-open"))!;
     assert.ok(position > 300 && await phone.locator(".card").evaluate((card) => card.scrollTop > 100), "the body scrolled");
-    assert.ok(pinned.top >= bar.bottom && pinned.top - bar.bottom <= 24 && pinned.right <= 393, `the icon stays just under the bar, ${pinned.top - bar.bottom}px below it`);
-    await phone.locator("#axr-stage .thread-open").tap();
+    assert.deepEqual(await box(phone, "#axr-deck-thread"), opener, "the bar's thread icon did not move");
+    assert.equal(await phone.locator("#axr-stage .thread-pin").isVisible(), false, "the card keeps no second icon");
+    await phone.locator("#axr-deck-thread").tap();
     const waitForFlip = () => phone.locator(".card").evaluate(async (card) => { for (const animation of card.getAnimations()) await animation.finished; });
     await waitForFlip();
     const back = (await box(phone, "#axr-stage .card"))!;
@@ -139,10 +139,10 @@ test("a card's thread opens beside it on a wide window and on the back of a phon
 
     answer("The phone list is kept too.");
     await phone.evaluate(() => dispatchEvent(new Event("online")));
-    await phone.locator("#axr-stage .thread-open.unread").waitFor();
+    await phone.locator("#axr-deck-thread.unread").waitFor();
     assert.ok(await phone.locator(".face").isVisible(), "an answer marks the speech pill without taking over");
     assert.equal(await phone.locator(".thread-list .msg").count(), 6);
-    assert.equal(await phone.locator("#axr-stage .thread-open").innerText(), "6", "the head's count follows the thread");
+    assert.equal(await phone.locator("#axr-deck-thread").innerText(), "6", "the bar's count follows the thread");
   } finally { await phoneBrowser.close(); }
 });
 
@@ -159,7 +159,7 @@ test("reply feedback stays visible in the open phone thread without covering its
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 796 }, isMobile: true, hasTouch: true });
     await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/`);
-    await page.locator(".thread-open").tap();
+    await page.locator("#axr-deck-thread").tap();
     await page.locator("[data-axr-reply] textarea").fill("Does this work on a tablet?");
     expired = true;
     await page.locator("[data-axr-reply] .send").tap();

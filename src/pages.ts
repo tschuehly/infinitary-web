@@ -57,6 +57,7 @@ const ICONS = {
   hide: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m11 15-3-3 3-3"/>',
   // panel-right-close: the chevron points toward where the thread opens.
   show: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/>',
+  more: '<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>',
 };
 
 export function icon(name: keyof typeof ICONS): string {
@@ -416,15 +417,22 @@ export function homePage(stage: Stage | undefined, card: string, push = false): 
     `<button type="button" role="tab" data-tab="${name}" aria-label="${label}" aria-selected="${name === "home"}">${icon(name)}${name === "admin" ? '<b class="badge" id="axr-admin-count" hidden></b>' : ""}</button>`;
   return `<div id="axr" data-stage="${escape(JSON.stringify(stage ?? null))}">
 <nav class="bar" id="axr-bar"><div class="barrow">
+<button type="button" class="deck-home" data-deck-home aria-label="Home" hidden>${icon("home")}</button>
 <div id="axr-pager" class="pager" hidden>
 <button type="button" data-page="-1" aria-label="Previous card">${icon("previous")}</button>
 <button type="button" class="count" id="axr-list-switch" aria-label="Show all cards as a list"></button>
 <button type="button" data-page="1" aria-label="Next card">${icon("next")}<i class="dot" hidden></i></button>
 </div>
+<div class="deck-title" id="axr-deck-title"><span class="deck-key"></span><span class="deck-kind"></span></div>
 <div class="strip" role="tablist">${tab("home", "Home")}${tab("tasks", "Tasks")}${tab("activity", "Activity")}${tab("usage", "Usage")}${tab("admin", "Admin")}</div>
-<div class="side"><button type="button" class="aside" hidden></button></div>
+<div class="side"><button type="button" class="aside" hidden></button><div class="deck-actions">
+<button type="button" id="axr-deck-thread" class="deck-thread" aria-label="Show thread" hidden>${icon("chat")}<span class="n"></span></button>
+<button type="button" id="axr-deck-aside" class="deck-aside" aria-label="Put aside" hidden>${icon("minus")}</button>
+<button type="button" id="axr-more-open" class="deck-more" aria-label="More" aria-haspopup="true" aria-expanded="false" aria-controls="axr-more">${icon("more")}<i class="dot" hidden></i></button>
+</div></div>
+<div id="axr-bars" aria-hidden="true"></div>
 </div>
-<div class="logrow"><div id="axr-talk" hidden>
+<div class="logrow" id="axr-more"><p id="axr-more-detail" class="more-detail" hidden></p><div id="axr-talk" hidden>
 <button type="button" id="axr-talk-open" aria-label="Open the conversation" aria-describedby="axr-talk-preview"><canvas class="first-mate" aria-label="First mate"></canvas><span id="axr-talk-preview"></span><span class="talk-label">Talk</span><span id="axr-talk-rounds" hidden></span></button>
 </div><button type="button" id="axr-theme" aria-label="Switch to light mode">${icon("theme")}</button><button type="button" id="axr-fullscreen" aria-label="Enter fullscreen" hidden>⛶</button></div>
 <p id="axr-status" role="status" hidden></p>
@@ -432,7 +440,6 @@ export function homePage(stage: Stage | undefined, card: string, push = false): 
 <p id="axr-reach" class="reach"${stage ? " hidden" : ""}>Infinitary is closed on the Mac</p>
 <p id="axr-off" class="off-line" hidden>Changes are off until this Mac is back.</p>
 <main data-view="home">
-<div id="axr-bars" aria-hidden="true"></div>
 <div id="axr-stage">${card}</div>
 <div id="axr-list" hidden></div>
 <p id="axr-empty" class="empty"${stage && !stage.cards.length ? "" : " hidden"}><canvas class="first-mate large" aria-label="First mate"></canvas>No open cards. Nothing waits on you.</p>

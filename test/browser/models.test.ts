@@ -9,6 +9,7 @@ import { getRequestListener } from "@hono/node-server";
 import { chromium } from "playwright";
 import { sampleState } from "../sample.ts";
 import { setUp } from "../support/app.ts";
+import { more } from "../support/phone.ts";
 
 // User request: show the model in the web app. A card's author and the task's current crewmate can differ.
 test("the deck names each author's model and the open task follows a model switch", { timeout: 30000 }, async () => {
@@ -51,6 +52,7 @@ test("the deck names each author's model and the open task follows a model switc
     await mate.tap();
     await page.locator('[data-axr-id="card-2-note"]').waitFor();
     assert.match(await head.innerText(), /GPT-6 Sol/);
+    await more(page);
     await page.locator('[data-tab="tasks"]').tap();
     const task = page.locator('[data-task="DEMO-10"]');
     await task.tap();

@@ -9,6 +9,7 @@ import { chromium, type Response as BrowserResponse } from "playwright";
 import { sampleState } from "../sample.ts";
 import { setUp } from "../support/app.ts";
 import { phone, receive } from "../support/push.ts";
+import { more } from "../support/phone.ts";
 
 // Approved phone plan: DevTools supplies delivery, but the root worker and Chromium's notification registry are real.
 test("Talk enables alerts; foreground stays quiet, a reply replaces its card and opens the back", { timeout: 60000 }, async (t) => {
@@ -71,6 +72,7 @@ test("Talk enables alerts; foreground stays quiet, a reply replaces its card and
     const [route, note] = sampleState().cards;
     await page.goto(`${origin}/cards/${note.id}`);
     const options = page.getByRole("dialog", { name: "Notifications on this phone" });
+    await more(page);
     await page.locator("#axr-talk-open").click();
     await page.getByRole("button", { name: "Alerts" }).click();
     assert.equal(await page.locator("body").getAttribute("data-prompt"), null);
@@ -138,6 +140,7 @@ test("Talk enables alerts; foreground stays quiet, a reply replaces its card and
     assert.deepEqual(changes(), []);
     await page.goto(`${origin}/?card=${route.id}&reply=1`);
     await page.locator(`[data-axr-id="${route.id}"][data-thread="open"] textarea`).waitFor();
+    await more(page);
     await page.locator("#axr-talk-open").click();
     await page.getByRole("button", { name: "Alerts" }).click();
     await options.getByText(/^On ·/).waitFor();
@@ -192,6 +195,7 @@ test("Talk enables alerts; foreground stays quiet, a reply replaces its card and
     write(sampleState());
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.locator("#axr-reach").waitFor({ state: "hidden" });
+    await more(page);
     await page.locator("#axr-talk-open").click();
     await page.getByRole("button", { name: "Alerts" }).click();
     await options.getByText("Off", { exact: true }).waitFor();

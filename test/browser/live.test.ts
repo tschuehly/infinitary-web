@@ -10,6 +10,7 @@ import { chromium, type Page } from "playwright";
 import { sampleState } from "../sample.ts";
 import { setUp } from "../support/app.ts";
 import { secretCard } from "../support/secrets.ts";
+import { more } from "../support/phone.ts";
 
 // User request: "I dont want to reload the web app when a card changes and for all other things. Everything
 // should be hot swapped". Each test is one of the approved plan's journeys, on a phone and on a desktop window.
@@ -121,7 +122,7 @@ for (const width of [360, 384, 412]) {
     await abandon.tap();
     assert.deepEqual(prompts, ["Abandon?"]);
     assert.deepEqual(world().changes(), [], "cancel sends nothing");
-    await page.locator(".thread-open").tap();
+    await page.locator("#axr-deck-thread").tap();
     await abandon.tap();
     await page.locator("#axr-empty").waitFor();
     assert.deepEqual(prompts, ["Abandon?", "Abandon?"]);
@@ -130,7 +131,7 @@ for (const width of [360, 384, 412]) {
 
   test(`at ${width}px my first reply stays on the back and the front keeps the same footer rows`, async (t) => {
     const { page } = await open(phone, t, [card({ ...plan, id: "card-a" })]);
-    await page.locator(".thread-open").tap();
+    await page.locator("#axr-deck-thread").tap();
     await page.locator("[data-axr-reply] textarea").fill("Please keep the full card.");
     await scrollCardTo(page, Number.MAX_SAFE_INTEGER);
     await page.locator("[data-axr-reply] .send").tap();
@@ -140,13 +141,13 @@ for (const width of [360, 384, 412]) {
     await page.locator(".thread-done").tap();
     await waitForFlip();
     assert.ok(await page.locator(".thread-cue").isVisible(), "the reply appears on the front");
-    assert.ok(await page.locator(".thread-open").isVisible());
+    assert.ok(await page.locator("#axr-deck-thread").isVisible());
     const rows = () => page.locator(".card .actions").evaluate((footer) => [...footer.querySelectorAll("[data-axr-act]")].map((button) => {
       const { left, top } = button.getBoundingClientRect();
       return [left, top - footer.getBoundingClientRect().top];
     }));
     const face = await rows();
-    await page.locator(".thread-open").tap();
+    await page.locator("#axr-deck-thread").tap();
     await waitForFlip();
     assert.ok(await page.locator(".thread").isVisible());
     assert.deepEqual(await rows(), face);
@@ -256,7 +257,8 @@ for (const size of sizes) {
     // Withdrawal can leave both the offer and the required fields unchanged.
     bump((state) => Object.assign(state.cards[0], { ended: { line: "The routes changed." }, actions: [], replies: false, noteDone: { label: "Close" } }));
     const checkEnded = async () => {
-      await page.locator('.chip[data-kind="ended"]').waitFor();
+      await page.locator('.chip[data-kind="ended"]').waitFor({ state: "attached" });
+      if (size.mobile) assert.equal(await page.locator("#axr-deck-title .deck-kind").textContent(), "Ended", "the phone's bar says it");
       assert.ok(await page.getByRole("group", { name: "Which route?" }).isVisible());
       assert.equal(await footer.innerText(), "Close");
       assert.deepEqual(await footer.getByRole("button").allTextContents(), ["Close"]);
@@ -273,7 +275,7 @@ for (const size of sizes) {
   // Plan live-in-place (2): the reply box keeps focus, words, attachments and caret; a body field redraws on blur.
   test(`on a ${size.name} a revision keeps the reply box's words, attachment and caret, and waits for a body field's focus to leave`, { timeout: 90000 }, async (t) => {
     const { page, bump, stayed } = await open(size, t);
-    if (size.mobile) await page.locator(".thread-open").tap();
+    if (size.mobile) await page.locator("#axr-deck-thread").tap();
     const reply = page.locator("#axr-stage [data-axr-reply] textarea");
     await reply.fill("Please keep the tailnet");
     await page.locator('#axr-stage [data-axr-reply] input[type="file"]').setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("notes") });
@@ -308,11 +310,12 @@ for (const size of sizes) {
     bump((state) => { state.threads = { "card-b": [{ who: "crewmate", at: "2026-12-05T22:00:00.000Z", text: "A line that arrived while you read the first card." }] }; }, true);
     await page.getByRole("button", { name: "Next card" }).click();
     await page.waitForFunction(() => document.querySelector("#axr-stage .card")?.getAttribute("data-axr-id") === "card-b");
-    if (size.mobile) await page.locator(".thread-open").tap();
+    if (size.mobile) await page.locator("#axr-deck-thread").tap();
     const message = page.locator("#axr-stage .thread-list .msg p");
     await message.waitFor({ timeout: 8000 });
     assert.match(await message.innerText(), /A line that arrived while you read the first card\./);
-    assert.equal(await page.locator("#axr-stage .thread-open .n").innerText(), "1", "the head's count follows");
+    assert.equal(await page.locator("#axr-stage .thread-open .n").textContent(), "1", "the head's count follows");
+    if (size.mobile) assert.equal(await page.locator("#axr-deck-thread .n").textContent(), "1", "the phone bar's count follows");
   });
 
   // Plan live-in-place (6): a board push alone redraws Tasks, an open record and a card head's task key.
@@ -321,6 +324,8 @@ for (const size of sizes) {
     assert.equal(await page.locator("#axr-stage .head .key").innerText(), "DEMO-10");
     bump((state) => { state.board.tasks[0].key = "DEMO-99"; state.channels = ["inf:tasks"]; });
     await page.waitForFunction(() => document.querySelector("#axr-stage .head .key")?.textContent === "DEMO-99", undefined, { timeout: 8000 });
+
+    await more(page);
 
     await page.locator('[data-tab="tasks"]').click();
     await page.locator('[data-view="tasks"] [data-task]').first().waitFor();
@@ -350,7 +355,7 @@ for (const size of sizes) {
     page.on("request", (request) => { if (new URL(request.url()).pathname === "/page") keyReads.push(request.url()); });
     // The old stream stays up, so the first thing the page learns is the refusal of its old key.
     restart("code-one", false);
-    if (size.mobile) await page.locator(".thread-open").tap();
+    if (size.mobile) await page.locator("#axr-deck-thread").tap();
     await page.locator("#axr-stage [data-axr-reply] textarea").fill("Is the new server there?");
     await page.locator("#axr-stage [data-axr-reply] .send").click();
     await page.waitForFunction(() => document.querySelector("#axr-status")?.textContent === "Reply sent.");
@@ -394,7 +399,7 @@ for (const size of sizes) {
 
     // Unsent words hold the swap; once they are gone the page swaps, on the same card and scroll.
     const words = page.locator("#axr-stage [data-axr-reply] textarea");
-    if (size.mobile) await page.locator(".thread-open").tap();
+    if (size.mobile) await page.locator("#axr-deck-thread").tap();
     await words.fill("half a thought");
     if (size.mobile) await page.locator(".thread-done").tap();
     restart("code-two");
@@ -418,6 +423,7 @@ for (const size of sizes) {
     await place("code-three");
 
     // An open sheet holds it until Done.
+    await more(page);
     await page.locator("#axr-talk-open").click();
     restart("code-four");
     await held("an open sheet");
@@ -425,6 +431,7 @@ for (const size of sizes) {
     await place("code-four");
 
     // The tab is kept.
+    await more(page);
     await page.locator('[data-tab="tasks"]').click();
     restart("code-five");
     await place("code-five", "/tasks");
@@ -541,6 +548,7 @@ test("phone first mate caps working, idle and salute draws and holds a still fra
     const span = readings.at(-1)! - readings[0]!;
     assert.ok(span >= 3000 / limit - 1, `four paints at ${limit} fps took ${span} ms`);
   };
+  await more(page);
   await pose("working");
   await rate(20);
   bump((state) => { state.busy = false; state.events = [{ type: "firstmate_state", busy: false }]; });
@@ -572,7 +580,7 @@ test("phone first mate fills the square on a high-density empty deck", async (t)
 // Approved live thread: activity comes from the board; only the visible task's own words reach the back.
 test("phone thread follows a waiting reply through live words, a step, a whole answer and Close", { timeout: 45000 }, async (t) => {
   const { page, bump, world } = await open(sizes[0]!, t, [card({ awaiting: "answer", sentBackAt: 1796509200000 })]);
-  await page.locator(".thread-open").tap();
+  await page.locator("#axr-deck-thread").tap();
   const status = page.locator(".thread .work-line");
   const live = page.locator(".thread .live-words");
   assert.match(await status.innerText(), /^Saved/);
@@ -605,7 +613,7 @@ test("phone thread follows a waiting reply through live words, a step, a whole a
   // An author’s reason is plain text, on a live redraw and on the next visit.
   const line = "Its crewmate ended this card: the routes changed for <a> & <form> elements. Nothing on it waits on you.";
   bump((state) => Object.assign(state.cards[0], { ended: { line }, actions: [], replies: false, noteDone: { label: "Close" } }));
-  await page.locator('.chip[data-kind="ended"]').waitFor();
+  await page.locator('.chip[data-kind="ended"]').waitFor({ state: "attached" });
   assert.equal(await page.locator(".note").innerText(), line);
   await page.reload();
   assert.equal(await page.locator(".note").innerText(), line);
@@ -664,7 +672,7 @@ test("deck keeps protected Save on the face, not beside the ordinary reply", asy
   const requests: string[] = [];
   page.on("request", (request) => { if (request.method() === "POST") requests.push(new URL(request.url()).pathname); });
   for (const field of await page.locator("[data-axr-secret]").all()) await field.fill(crypto.randomUUID());
-  await page.locator(".thread-open").tap();
+  await page.locator("#axr-deck-thread").tap();
   await page.getByLabel("Reply to this card").waitFor({ timeout: 3000 });
   assert.ok(await page.getByRole("button", { name: "Don’t save" }).isVisible());
   assert.equal(await keep.isVisible(), false);
@@ -683,7 +691,7 @@ test("deck shows and edits the draft that a choice or note will send", async (t)
     const words = action === "Approve" ? "Keep home Wi-Fi." : "Read the nightly report.";
     const draft = page.locator(".draft-cue");
     assert.equal(await draft.isVisible(), false);
-    await page.locator(".thread-open").tap();
+    await page.locator("#axr-deck-thread").tap();
     await page.getByLabel("Reply to this card").fill(words);
     await page.locator(".thread-done").tap();
     await draft.waitFor({ timeout: 2500 });
@@ -706,6 +714,7 @@ test("deck shows and edits the draft that a choice or note will send", async (t)
 // The live Reply notice temporarily takes the New card slot, never the arrival itself.
 test("deck restores a simultaneous new card notice when Reply expires", async (t) => {
   const { page, bump } = await open(sizes[0]!, t, [card({ awaiting: "answer", sentBackAt: 1796509200000 })]);
+  await more(page);
   await page.locator('[data-tab="tasks"]').tap();
   bump((state) => { delete state.cards[0].awaiting; state.cards.push(second()); });
   const reply = page.locator("#axr-reply-pill");
@@ -723,6 +732,7 @@ test("deck restores a simultaneous new card notice when Reply expires", async (t
 test("deck celebrates a continuing local and hosted merge once each", async (t) => {
   const { page, bump } = await open(sizes[0]!, t);
   const celebration = page.locator('#axr-talk canvas[aria-label="First mate: celebrate"]');
+  await more(page);
   for (const [index, delivery] of [{ landedMode: "fast-forward" }, { ci: "merged" }].entries()) {
     bump((state) => { state.channels = ["inf:tasks"]; state.board.tasks[index].delivery = delivery; });
     await celebration.waitFor({ timeout: 6000 });

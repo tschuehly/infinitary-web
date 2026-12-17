@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { getRequestListener } from "@hono/node-server";
 import { chromium } from "playwright";
 import { setUp } from "../support/app.ts";
+import { more } from "../support/phone.ts";
 
 // User request: "The photo button should be above the send button so the input is full width", capped at 6 lines.
 test("on a phone the message field has the width beside one button column and stops growing at 6 lines", { timeout: 30000 }, async (t) => {
@@ -25,6 +26,7 @@ test("on a phone the message field has the width beside one button column and st
   await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
   // The phone deck keeps the composer in Talk, immediately after the conversation.
   assert.equal(await page.locator("#axr-message").isVisible(), false);
+  await more(page);
   await page.locator("#axr-talk-open").tap();
   await page.locator("#axr-sheet .round-block").first().waitFor();
   const field = page.locator("#axr-message textarea");

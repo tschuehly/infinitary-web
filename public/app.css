@@ -35,20 +35,56 @@ a { color: var(--accent); }
 .strip button { position: relative; }
 .strip .badge { position: absolute; top: 1px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font: 600 11px/16px var(--font-mono); text-align: center; }
 .strip .badge[hidden] { display: none; }
+.deck-home, .deck-title, .deck-actions, .more-detail { display: none; }
+/*
+ * A phone gives the card the room: one 44px row (arrows and count, the card's key and kind, thread,
+ * put aside, More) with the deck's 2px segments on its bottom edge. Tabs, Talk, theme and
+ * fullscreen sit in the panel More opens under it. Targets are 44px and never overlap.
+ */
 @media (width < 720px) {
-  /* Share the two rows so the tabs can shrink between the pager and theme button. */
-  .bar { display: grid; grid-template-columns: minmax(36px, max-content) 1fr auto auto; padding-inline: 6px; }
-  .barrow, .logrow { display: contents; }
-  .barrow::before { content: ""; grid-area: 1 / 1 / 2 / -1; align-self: stretch; z-index: -1; border-radius: var(--radius-l); background: var(--bg-2); }
-  .barrow > .pager { grid-row: 1; margin-left: 4px; }
-  .bar .pager .count.back { background: none; }
-  .barrow > .strip { grid-area: 1 / 2 / 2 / 4; justify-content: space-around; padding: 3px; border: 0; background: none; }
-  .strip button { padding: 2px; border-radius: 12px; background-clip: content-box; }
-  #axr-theme { grid-area: 1 / 4; }
-  .bar #axr-talk { grid-area: 2 / 1 / auto / 3; margin-inline: 6px; }
-  .barrow > .side { grid-row: 2; }
-  #axr-fullscreen { grid-area: 2 / 4; }
-  #axr-status { grid-column: 1 / -1; justify-self: center; }
+  .bar { display: block; padding: calc(4px + env(safe-area-inset-top)) 6px 0; }
+  .barrow { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; height: 44px; border-radius: var(--radius-l); background: var(--bg-2); }
+  .bar .icon { width: 18px; height: 18px; }
+  .barrow > .pager, .barrow > .deck-home { grid-row: 1; grid-column: 1; justify-self: start; }
+  .barrow > .deck-title { grid-row: 1; grid-column: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: 0; line-height: 1.15; text-align: center; pointer-events: none; }
+  .barrow > .side { grid-row: 1; grid-column: 3; justify-self: end; }
+  .side > .aside { display: none; }
+  .deck-actions { display: flex; }
+  /* At 320px the middle is 44px wide: its words may reach 8px into the 13px of empty room each neighbour's icon leaves. */
+  .deck-key, .deck-kind { max-width: calc(100% + 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deck-key { font: 12.5px var(--font-mono); color: var(--fg-1); }
+  .deck-kind { font: 11px var(--font-mono); color: var(--fg-3); }
+  .deck-kind[data-kind="decision"] { color: var(--accent); }
+  .deck-kind[data-kind="attention"] { color: var(--danger); }
+  /* Under 340px the middle is about 44px wide: the key wraps at its hyphen and the kind's words give way to its colour. */
+  @media (width < 340px) {
+    .deck-kind { display: none; }
+    .deck-key { max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.1; }
+    #axr-deck-title:has(.deck-kind[data-kind="decision"]) .deck-key { color: var(--accent); }
+    #axr-deck-title:has(.deck-kind[data-kind="attention"]) .deck-key { color: var(--danger); }
+  }
+  .deck-home:not([hidden]) { display: flex; }
+  .bar .pager [data-page], .bar .deck-home, .bar .deck-thread, .bar .deck-aside, .bar .deck-more { position: relative; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-1); display: flex; align-items: center; justify-content: center; gap: 2px; font: 12px var(--font-mono); cursor: pointer; }
+  .bar .deck-thread { padding-inline: 2px; }
+  .deck-thread.working { color: var(--hot); }
+  .deck-thread.unread:not(.working)::after, .deck-more:has(.dot:not([hidden]))::after { content: ""; position: absolute; right: 8px; top: 9px; width: 8px; height: 8px; border: 2px solid var(--bg-2); border-radius: 50%; background: var(--accent); box-sizing: content-box; }
+  .deck-more .dot { display: none; }
+  .bar .pager .count { display: grid; place-content: center; min-width: 44px; height: 44px; padding: 0 2px; line-height: 1.1; }
+  .bar .pager .count[data-aside]::after { content: attr(data-aside) " aside"; font-size: 10.5px; color: var(--fg-3); }
+  .bar .pager .dot { top: 9px; right: 9px; }
+  .strip, .logrow { display: none; }
+  .bar.more-open::before { content: ""; position: fixed; inset: 0; z-index: -1; }
+  .bar.more-open .strip { display: flex; grid-column: 1 / -1; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 2; height: 44px; padding: 0; justify-content: space-around; border: 1px solid var(--line-1); border-radius: var(--radius-l); background: var(--bg-2); box-shadow: var(--shadow-card); }
+  .strip button { flex: 1 1 0; min-width: 44px; width: auto; height: 42px; border-radius: var(--radius-m); background-clip: padding-box; }
+  .bar.more-open .logrow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 4px; width: auto; position: absolute; top: calc(4px + env(safe-area-inset-top) + 44px + 4px + 44px + 4px); left: 6px; right: 6px; z-index: 2; padding: 4px; border: 1px solid var(--line-1); border-radius: var(--radius-l); background: var(--bg-2); box-shadow: var(--shadow-card); }
+  .more-detail { flex: 1 0 100%; margin: 0; padding: 6px 8px; font: 12.5px/1.45 var(--font-mono); color: var(--fg-2); overflow-wrap: anywhere; }
+  .more-detail:not([hidden]) { display: block; }
+  .bar #axr-talk { flex: 1 0 100%; align-items: center; margin: 0; min-height: 44px; }
+  .bar #axr-talk-open { min-height: 44px; align-items: center; }
+  .bar #axr-theme, .bar #axr-fullscreen { width: 44px; height: 44px; margin: 0; }
+  #axr-bars:not(:empty) { display: flex; position: absolute; left: 12px; right: 12px; bottom: 2px; gap: min(4px, var(--bar-gap)); margin: 0; pointer-events: none; }
+  #axr-bars i { flex: 1; height: 2px; background: var(--line-2); border-radius: 1px; }
+  .bar #axr-status { margin: 4px auto 0; }
 }
 .admin-request { padding: 12px 0; border-bottom: 1px solid var(--line-1); }
 .admin-request .command { display: block; font: 13px/1.45 var(--font-mono); color: var(--fg-1); overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -92,11 +128,6 @@ a { color: var(--accent); }
 .head .byline .meta::before { content: "·"; margin-inline: 7px; }
 .head .model, .row .model { font: 12px/1.4 var(--font-mono); color: var(--fg-2); overflow-wrap: anywhere; }
 .head .model { flex: none; max-width: 100%; }
-@media (width < 720px) {
-  .head:has(> .byline) { flex-wrap: wrap; row-gap: 6px; }
-  .head > :has(+ .byline) { margin-right: auto; }
-  .head .byline { order: 1; flex-basis: 100%; }
-}
 .minus { flex: none; width: 36px; height: 36px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--fg-1); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .face > h1 { font-size: 20px; margin: 10px 0; }
 .note { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--radius-m); background: var(--accent-dim); color: var(--fg-1); font-size: 14px; }
@@ -224,8 +255,6 @@ a { color: var(--accent); }
   #axr:has(main[data-view="home"]:not([hidden]) #axr-stage:not([hidden])) { height: 100dvh; overflow: clip; }
   #axr > main[data-view="home"]:has(#axr-stage:not([hidden])) { display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; padding: 0 8px calc(8px + env(safe-area-inset-bottom)); overflow: clip; }
   .bar, #axr-bars { flex: none; }
-  #axr-bars:not(:empty) { display: flex; gap: min(4px, var(--bar-gap)); margin: 0 6px 6px; }
-  #axr-bars i { flex: 1; height: 4px; background: var(--line-1); border-radius: 2px; }
   #axr-bars .here { background: var(--fg-1); }
   #axr-bars .unread { background: var(--accent); }
   #axr-bars .working { background: var(--hot); }
@@ -236,18 +265,19 @@ a { color: var(--accent); }
   #axr-stage.two-after { margin-bottom: 16px; }
   #axr-stage.more-after::before, #axr-stage.two-after::after { content: ""; position: absolute; inset: 8px 2.5% -8px; z-index: -1; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: 18px; opacity: .8; }
   #axr-stage.two-after::after { inset: 16px 5% -16px; opacity: .5; z-index: -2; }
-  #axr-stage .card { height: 100%; border: 1px solid var(--line-1); border-radius: 18px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scroll-padding-top: 52px; box-shadow: var(--shadow-card); padding: 0 14px 14px; }
+  #axr-stage .card { height: 100%; border: 1px solid var(--line-1); border-radius: 18px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scroll-padding-top: 8px; box-shadow: var(--shadow-card); padding: 0 14px 14px; }
   /* A sideways scroller keeps its own touch action up to its nearest scrolling box. */
   #axr-stage .card { touch-action: pan-y pinch-zoom; }
   #axr-stage .card::before, #axr-stage .card::after { display: none; }
   #axr-stage .card.dragging { user-select: none; }
   #axr-stage .card.dragging .head::after, .card.dragging .thread-head::after { content: attr(data-direction); position: absolute; top: 100%; left: 16px; padding: 4px 10px; color: var(--fg-1); background: var(--bg-2); border: 2px solid; border-radius: 8px; font: 600 14px var(--font-mono); }
-  .card > .face > .head { position: sticky; top: 0; z-index: 1; margin: 0 -14px; padding: 12px 14px 8px; background: var(--bg-2); }
-  #axr-stage .card:not([data-thread="open"]):has(> .face > .head .byline) { scroll-padding-top: 76px; }
-  .card > .face > .thread-pin { top: 12px; }
-  .card:has(.chip[data-kind="ended"]) .thread-pin { padding-right: 0; }
+  /* The bar carries key, kind, thread and put aside; the head keeps the model line, which scrolls with the card. */
+  .card > .face > .head { position: relative; flex-wrap: nowrap; height: 22px; min-height: 0; margin: 0; padding: 0; }
+  .card > .face > .head:not(:has(.model, .meta:not(:empty))) { height: 0; }
+  .head > :is(.chip, .key, .pin-room, .minus), .card > .face > .thread-pin { display: none; }
+  .head .byline { flex: 1 1 auto; overflow: hidden; white-space: nowrap; }
+  .head .model { flex: 0 0 auto; min-width: 0; max-width: 70%; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
   .card > .face > h1 { margin-top: 4px; }
-  .card[data-thread="none"]:has(> [data-axr-reply], .work-cue:not([hidden])) :is(.thread-pin, .pin-room) { display: flex; }
   .card[data-thread="open"] > .face, .card:not([data-thread="open"]) > .capsule, .card .thread-collapse { display: none; }
   .card[data-thread="open"] [data-axr-keep] { display: none; }
   .card:not([data-thread="open"]) > .draft-cue { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius-m); background: var(--accent-dim); color: var(--accent); font: 13px/1.5 var(--font-ui); text-align: left; cursor: pointer; }
@@ -262,6 +292,9 @@ a { color: var(--accent); }
   .card .thread-list:empty::after { content: "No messages yet."; grid-column: 1 / -1; font-size: 14px; color: var(--fg-3); }
   /* The stepper acts on the face. Keep its space so a flip never changes choice order. */
   .card[data-thread="open"] .stepper { visibility: hidden; }
+  /* 34px drawn, 44px to touch (the ::after), wrapping when a label is long. */
+  footer.actions { gap: 10px 8px; }
+  .actions .choice { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 4px 8px; line-height: 1.25; text-align: center; }
   #axr-talk-open { display: flex; align-items: center; gap: 6px; }
   #axr-talk-preview { flex: 1; }
   #axr-talk-preview:empty::after { content: "Message your first mate"; }

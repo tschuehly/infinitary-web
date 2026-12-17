@@ -10,6 +10,7 @@ import { getRequestListener } from "@hono/node-server";
 import { sampleState } from "../sample.ts";
 import { setUp } from "../support/app.ts";
 import { withTrustedPreview } from "../support/preview-browser.ts";
+import { more } from "../support/phone.ts";
 
 const pdf = fileURLToPath(new URL("../fixtures/report.pdf", import.meta.url));
 
@@ -27,6 +28,7 @@ test("at a phone's width a PDF is attached, shown by name, and sent to the first
       await page.addInitScript(() => Object.assign(window, { EventSource: class { addEventListener() {} } }));
       await page.goto(`https://127.0.0.1:${(server.address() as AddressInfo).port}/`);
       await page.locator("#axr-talk-rounds .talk-round").first().waitFor({ state: "attached" });
+      await more(page);
       await page.locator("#axr-talk-open").click();
       await page.locator("#axr-sheet .round-block").first().waitFor();
       const picking = page.waitForEvent("filechooser");
