@@ -7,7 +7,7 @@ window.axrNotifications = ({ get, post, open }) => {
   const names = ["card", "reply", "talk"];
   const supported = window.isSecureContext && "serviceWorker" in navigator && "Notification" in window && "PushManager" in window;
   const service = navigator.serviceWorker;
-  let registration, subscription, moments, waiting = false;
+  let registration, endpoint, moments, waiting = false;
 
   function render(message) {
     const denied = supported && Notification.permission === "denied";
@@ -33,24 +33,48 @@ window.axrNotifications = ({ get, post, open }) => {
         "Couldn’t confirm the change. Check your connection and reopen Alerts.";
     } finally { waiting = false; render(message); }
   }
-  async function read() {
+  // Renewal can replace the subscription without closing the sheet.
+  async function current() {
     registration = await service.getRegistration("/");
-    subscription = await registration?.pushManager.getSubscription();
-    moments = subscription ? (await post("/push/status", { endpoint: subscription.endpoint })).moments : null;
+    return registration?.pushManager.getSubscription();
   }
-  async function save(next) {
+  async function read() {
+    endpoint = (await current())?.endpoint;
+    moments = endpoint ? (await post("/push/status", { endpoint })).moments : null;
+  }
+  async function save(next, enable = false) {
     const { key } = await (await get("/push/key")).json();
+    let subscription = await current();
     const bound = subscription?.options?.applicationServerKey;
     if (bound && btoa(String.fromCharCode(...new Uint8Array(bound))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "") !== key) {
+      if (!enable) throw new Error("Notification key changed");
       await subscription.unsubscribe();
       subscription = null;
     }
     if (!subscription) {
+      if (!enable) throw new Error("Subscription expired");
       await service.register("/sw.js", { scope: "/" });
       registration = await service.ready;
       subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     }
-    moments = (await post("/push/subscribe", { key, subscription, moments: next })).moments;
+    moments = (await post("/push/subscribe", { key, subscription, moments: next, updateOnly: !enable })).moments;
+    endpoint = subscription.endpoint;
+  }
+  async function disable() {
+    // Revoke the last confirmed address first, so a concurrent renewal cannot restore it.
+    const revoke = (endpoint) => post("/push/subscribe", { endpoint }, true, "DELETE");
+    if (endpoint) await revoke(endpoint);
+    let sub = await current();
+    while (sub) {
+      if (sub.endpoint !== endpoint) await revoke(sub.endpoint);
+      await sub.unsubscribe();
+      const remaining = await current();
+      if (remaining?.endpoint === sub.endpoint) throw new Error("Subscription still active");
+      sub = remaining;
+    }
+    endpoint = undefined;
+    moments = null;
+    for (const note of await registration?.getNotifications() ?? []) note.close();
   }
   document.getElementById("axr-alerts").addEventListener("click", () => {
     sheet.showModal();
@@ -62,14 +86,8 @@ window.axrNotifications = ({ get, post, open }) => {
     change(async () => {
       if (enable) {
         if (await Notification.requestPermission() !== "granted") return "Not enabled. Tap the switch to try again.";
-        await save({ card: true, reply: true, talk: true });
-      } else {
-        await post("/push/subscribe", { endpoint: subscription.endpoint }, true, "DELETE");
-        moments = null;
-        await subscription.unsubscribe();
-        subscription = null;
-        for (const note of await registration.getNotifications()) note.close();
-      }
+        await save({ card: true, reply: true, talk: true }, true);
+      } else await disable();
     });
   });
   for (const name of names) field(name).addEventListener("change", () => {
@@ -78,7 +96,7 @@ window.axrNotifications = ({ get, post, open }) => {
   });
   field("test").addEventListener("click", () => change(async () => {
     try {
-      await post("/push/test", { endpoint: subscription.endpoint });
+      await post("/push/test", { endpoint: (await current())?.endpoint });
       return "Test sent. Check this phone’s notifications.";
     } catch {
       await read();

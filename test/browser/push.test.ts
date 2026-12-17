@@ -76,8 +76,6 @@ test("Talk enables alerts; foreground stays quiet, a reply replaces its card and
     await options.getByRole("switch", { name: "New cards" }).click();
     await options.getByText(/^On ·/).waitFor();
     assert.deepEqual(await (await post("/push/status", phone)).json(), { moments: { card: false, reply: true, talk: true } });
-    await options.getByRole("button", { name: "Done" }).click();
-    await page.locator("#axr-sheet [data-close]").click();
     const worker = context.serviceWorkers()[0];
     // Browser-driven key replacement must preserve custom switches without re-enabling a revoked phone.
     const renewed = { ...phone, endpoint: phone.endpoint + "2" };
@@ -94,6 +92,12 @@ test("Talk enables alerts; foreground stays quiet, a reply replaces its card and
     await page.evaluate((endpoint) => localStorage.setItem("subscribed", endpoint), renewed.endpoint);
     assert.deepEqual(await (await post("/push/status", phone)).json(), { moments: null });
     assert.deepEqual(await (await post("/push/status", renewed)).json(), { moments: { card: false, reply: true, talk: true } });
+    await options.getByRole("switch", { name: "Answers to my replies" }).click();
+    await options.getByText(/^On ·/).waitFor();
+    assert.deepEqual(await (await post("/push/status", phone)).json(), { moments: null });
+    assert.deepEqual(await (await post("/push/status", renewed)).json(), { moments: { card: false, reply: false, talk: true } });
+    await options.getByRole("button", { name: "Done" }).click();
+    await page.locator("#axr-sheet [data-close]").click();
     // Wait for this event's actual work, including a deliberate decision not to show anything.
     await worker.evaluate(`{
       const wait = ExtendableEvent.prototype.waitUntil;
@@ -132,10 +136,13 @@ test("Talk enables alerts; foreground stays quiet, a reply replaces its card and
     await page.getByRole("button", { name: "Alerts" }).click();
     await options.getByText(/^On ·/).waitFor();
     assert.equal(await options.getByRole("switch", { name: "New cards" }).isChecked(), false);
+    const latest = { ...phone, endpoint: phone.endpoint + "3" };
+    assert.equal(await renew(renewed, latest), "saved");
+    await page.evaluate((endpoint) => localStorage.setItem("subscribed", endpoint), latest.endpoint);
     await options.getByRole("switch", { name: "Buzz this phone" }).click();
     await options.getByText("Off", { exact: true }).waitFor();
-    assert.deepEqual(await (await post("/push/status", renewed)).json(), { moments: null });
-    assert.equal(await renew(renewed, phone), "refused");
+    assert.deepEqual(await (await post("/push/status", latest)).json(), { moments: null });
+    assert.equal(await renew(latest, phone), "refused");
     assert.deepEqual(await (await post("/push/status", phone)).json(), { moments: null });
     await page.goto(`${origin}/?card=${route.id}&reply=1&life=older-opening`);
     await page.getByText("That card closed.").waitFor();

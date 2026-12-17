@@ -45,6 +45,7 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
   let unsubscribe: (() => void) | undefined;
   let withdrawal: NodeJS.Timeout | undefined;
   let generation = 0;
+  const looking = new Set<Card>();
   const sending = new Set<Tag>();
   function stop() {
     generation++;
@@ -79,10 +80,14 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
 
   // A read is final for this stamp, even if a later edit is unread by the time the batch goes out.
   function markWithdrawals(cards: Card[]) {
-    const open = new Map(cards.filter(unseen).map((card) => [card.id, card.lifecycleId]));
+    const open = new Map(cards.filter(unseen).map((card) => [card.id, card]));
+    for (const card of looking) {
+      const current = open.get(card.id);
+      if (!current || current.lifecycleId !== card.lifecycleId || current.awaiting !== card.awaiting) looking.delete(card);
+    }
     let changed = false;
     for (const phone of state.phones) for (const tag of phone.shown) {
-      if (tag.due || (open.has(tag.id) && open.get(tag.id) === tag.life)) continue;
+      if (tag.due || (open.has(tag.id) && open.get(tag.id)?.lifecycleId === tag.life)) continue;
       tag.due = true;
       changed = true;
     }
@@ -108,16 +113,18 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
     }
   }
 
-  async function announce(card: Card, kind: "card" | "reply", run: number) {
+  async function announce(arrival: Card, kind: "card" | "reply", run: number) {
     const recipients = state.phones.filter((phone) => phone.moments[kind]);
     if (!recipients.length) return;
+    looking.add(arrival);
+    let card = arrival;
     const board = await axi.board().catch(() => undefined);
     // A revision is not another moment. Refresh its words instead of losing the original arrival.
     let notice;
     for (;;) {
       notice = await cardNotice(card, kind, board, axi);
       const current = (await axi.cards()).find((one) => one.id === card.id);
-      if (run !== generation || !current || !unseen(current) || current.lifecycleId !== card.lifecycleId ||
+      if (run !== generation || !looking.has(arrival) || !current || !unseen(current) || current.lifecycleId !== card.lifecycleId ||
           current.awaiting !== card.awaiting) return;
       if (current.currentUpdateId === card.currentUpdateId) break;
       card = current;
@@ -199,7 +206,8 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
           if (run !== generation) return;
           if (!cards) continue;
           markWithdrawals(cards);
-          for (const { card, kind } of observe(cards)) void announce(card, kind, run).catch(failed);
+          for (const { card, kind } of observe(cards))
+            void announce(card, kind, run).catch(failed).finally(() => looking.delete(card));
         }
       } finally { reading = false; }
     }
@@ -231,6 +239,8 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
     const old = find(c, data?.previous ?? sub?.endpoint);
     const moments = data?.previous ? old?.moments : switches(data?.moments);
     if (!owner || !sub || !moments || data.key !== sender.publicKey()) return c.json({ error: "Invalid phone subscription." }, 400);
+    // A filter edit racing renewal or revocation must never recreate a retired endpoint.
+    if (data.updateOnly && !old) return c.json({ error: "Subscription changed." }, 409);
     const phone = { ...sub, moments, access: owner, shown: old?.shown ?? [] };
     const index = old ? state.phones.indexOf(old) : -1;
     save(old ? state.phones.with(index, phone) : [...state.phones, phone]);

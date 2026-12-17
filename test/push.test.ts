@@ -3,6 +3,11 @@ import { mkdirSync, mkdtempDisposableSync, readFileSync, renameSync, statSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { Hono } from "hono";
+import type { FailureEnv } from "../src/failure-log.ts";
+import { liveFeed, type LiveEvent } from "../src/live.ts";
+import { pushService } from "../src/push.ts";
 import { seal } from "../src/web-push.ts";
 import { cardMoments, cardNotice } from "../src/notices.ts";
 import { axi, type Card } from "../src/axi.ts";
@@ -98,6 +103,42 @@ test("only authenticated phones get a signed encrypted test and 410 forgets only
     assert.deepEqual(await (await post("/push/status", other)).json(), { moments: data.moments });
     assert.ok(!logged.join(" ").includes(phone.endpoint));
   } finally { stop(); }
+});
+
+// A read cancels the pending arrival. A subsequent unread edit is not itself a notification moment.
+test("a watch sighting during a slow lookup cannot be undone by a later edit", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "web-lookup-"));
+  const { cards: [route, note], board } = sampleState();
+  const lookup = Promise.withResolvers<typeof board>();
+  let cards: Card[] = [];
+  const source = { ...axi(join(import.meta.dirname, "standin", "infinitary-axi.mjs")),
+    cards: async () => cards, board: () => lookup.promise };
+  const app = new Hono<FailureEnv>();
+  const requests: RequestInit[] = [];
+  let broadcast: (event: LiveEvent) => void;
+  const service = pushService(app, {
+    folder: dir.path, access: { tailnet: "test" }, request: async (_url, init) => {
+      requests.push(init!);
+      return new Response(null, { status: 201 });
+    },
+  }, () => "tailnet", { ...liveFeed(source), subscribe(listener) { broadcast = listener; return () => {}; } }, source, assert.fail);
+  async function snapshot(...rows: Card[]) {
+    cards = rows;
+    broadcast("cards");
+    await setImmediate();
+  }
+  try {
+    const { key } = await (await app.request("/push/key")).json();
+    const moments = { card: true, reply: true, talk: false };
+    assert.equal((await app.request("/push/subscribe", { method: "POST", body: JSON.stringify({ key, moments, subscription: phone }) })).status, 200);
+    await snapshot();
+    await snapshot(route);
+    await snapshot({ ...route, currentUpdateSeen: true });
+    await snapshot({ ...route, currentUpdateId: "update-2" }, note);
+    lookup.resolve(board);
+    await setImmediate();
+    assert.deepEqual(requests.map((request) => receive(request, key).id), [note.id]);
+  } finally { service.stop(); }
 });
 
 // The at-once plan still checks for a sighting before sending. Only the matching web round counts as an answer.
