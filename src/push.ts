@@ -16,7 +16,7 @@ export type PushOptions = {
   request?: typeof fetch;
 };
 type Moments = { card: boolean; reply: boolean; talk: boolean };
-type Tag = { id: string; stamp: string };
+type Tag = { id: string; stamp: string; life?: string; due?: boolean };
 type Phone = Subscription & { access: string; moments: Moments; shown: Tag[] };
 type State = { phones: Phone[]; pending: Cursor[] };
 
@@ -26,7 +26,6 @@ function switches(value: unknown): Moments | undefined {
 }
 
 const unseen = (card: Card) => available(card) && !card.ended && !card.currentUpdateSeen;
-const stale = (tags: Tag[], cards: Card[]) => tags.filter(({ id }) => !cards.some((card) => card.id === id && unseen(card)));
 
 export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: (c: Context) => string,
   live: ReturnType<typeof liveFeed>, axi: Axi, log: (line: string) => void) {
@@ -46,27 +45,27 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
   let unsubscribe: (() => void) | undefined;
   let withdrawal: NodeJS.Timeout | undefined;
   let generation = 0;
-  let last: Card[] = [];
+  const sending = new Set<Tag>();
   function stop() {
     generation++;
     unsubscribe?.();
     unsubscribe = undefined;
     clearTimeout(withdrawal);
     withdrawal = undefined;
-    last = [];
   }
-  function save() {
-    if (!state.phones.some((phone) => phone.moments.talk)) state.pending = [];
+  // Publish a subscription change only after the rename. A failed opt-out must still look enabled.
+  function save(phones = state.phones, pending = state.pending) {
+    const next = { phones, pending: phones.some((phone) => phone.moments.talk) ? pending : [] };
     const temp = `${path}.${randomUUID()}`;
-    writeFileSync(temp, JSON.stringify(state), { mode: 0o600, flag: "wx" });
+    writeFileSync(temp, JSON.stringify(next), { mode: 0o600, flag: "wx" });
     renameSync(temp, path);
+    state = next;
     if (!state.phones.length) stop();
     else if (!unsubscribe) start();
   }
   function forget(phone: Phone) {
     if (!active(phone)) return;
-    state.phones.splice(state.phones.indexOf(phone), 1);
-    save();
+    save(state.phones.filter((one) => one !== phone));
   }
   async function send(phone: Phone, data: object, topic?: string, high?: boolean) {
     try {
@@ -78,19 +77,31 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
     return false;
   }
 
+  // A read is final for this stamp, even if a later edit is unread by the time the batch goes out.
+  function markWithdrawals(cards: Card[]) {
+    const open = new Map(cards.filter(unseen).map((card) => [card.id, card.lifecycleId]));
+    let changed = false;
+    for (const phone of state.phones) for (const tag of phone.shown) {
+      if (tag.due || (open.has(tag.id) && open.get(tag.id) === tag.life)) continue;
+      tag.due = true;
+      changed = true;
+    }
+    if (changed) save();
+    scheduleWithdrawal();
+  }
   function scheduleWithdrawal() {
-    if (withdrawal || !state.phones.some((phone) => stale(phone.shown, last).length)) return;
+    if (closed || withdrawal || !state.phones.some((phone) => phone.shown.some((tag) => tag.due))) return;
     withdrawal = setTimeout(() => {
       withdrawal = undefined;
       for (const phone of state.phones) void withdraw(phone).catch(failed);
     }, 10_000);
   }
   async function withdraw(phone: Phone) {
-    const tags = stale(phone.shown, last);
+    const tags = phone.shown.filter((tag) => tag.due && !sending.has(tag));
     // Even the longest permitted card ids fit ten to a record. A late withdrawal must not close a newer reply.
     while (tags.length && active(phone)) {
       const batch = tags.splice(0, 10);
-      if (await send(phone, { kind: "withdraw", tags: batch }) && active(phone)) {
+      if (await send(phone, { kind: "withdraw", tags: batch.map(({ id, stamp }) => ({ id, stamp })) }) && active(phone)) {
         phone.shown = phone.shown.filter((one) => !batch.includes(one));
         save();
       }
@@ -101,17 +112,32 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
     const recipients = state.phones.filter((phone) => phone.moments[kind]);
     if (!recipients.length) return;
     const board = await axi.board().catch(() => undefined);
-    const notice = await cardNotice(card, kind, board, axi);
-    // The title and thread can take separate commands. Check the latest snapshot before sending, without a hold.
-    const current = (await axi.cards()).find((one) => one.id === card.id);
-    if (run !== generation || !current || !unseen(current) || current.lifecycleId !== card.lifecycleId ||
-        current.currentUpdateId !== card.currentUpdateId || current.awaiting !== card.awaiting) return;
-    const tag = { id: card.id, stamp: randomUUID() };
+    // A revision is not another moment. Refresh its words instead of losing the original arrival.
+    let notice;
+    for (;;) {
+      notice = await cardNotice(card, kind, board, axi);
+      const current = (await axi.cards()).find((one) => one.id === card.id);
+      if (run !== generation || !current || !unseen(current) || current.lifecycleId !== card.lifecycleId ||
+          current.awaiting !== card.awaiting) return;
+      if (current.currentUpdateId === card.currentUpdateId) break;
+      card = current;
+    }
+    const high = card.actions.length > 0 && (card.author !== "host" || card.actions.some(({ effect }) => effect?.kind === "merge"));
     await Promise.all(recipients.map(async (phone) => {
       if (!active(phone) || !phone.moments[kind]) return;
-      const high = card.actions.length > 0 && (card.author !== "host" || card.actions.some(({ effect }) => effect?.kind === "merge"));
-      if (!await send(phone, { ...notice, stamp: tag.stamp }, card.id, high) || !active(phone)) return;
-      phone.shown = [...phone.shown.filter((one) => one.id !== card.id), tag];
+      // A watch event can arrive while the browser service is acknowledging delivery.
+      const tag: Tag = { id: card.id, life: card.lifecycleId, stamp: randomUUID() };
+      phone.shown.push(tag);
+      sending.add(tag);
+      const accepted = await send(phone, { ...notice, stamp: tag.stamp }, card.id, high);
+      sending.delete(tag);
+      if (closed) return;
+      const recipient = state.phones.find((one) => one.shown.includes(tag));
+      if (!recipient) return;
+      const at = recipient.shown.indexOf(tag);
+      recipient.shown = recipient.shown.filter((one, index) => accepted
+        ? index >= at || one.id !== card.id || one.due || sending.has(one)
+        : one !== tag);
       save();
       scheduleWithdrawal();
     }));
@@ -139,22 +165,25 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
       if (!more || !oldest || oldest.at < since) break;
       before = { id: oldest.id, at: oldest.at };
     } while (true);
+    const tracked = new Set(state.pending.map(({ id }) => id));
     if (sent) {
       const round = candidates.find((one) => one.kind === "message" && one.through === "command" &&
-        one.at >= sent.start && one.at <= sent.end && (one.words ?? one.you) === sent.text && !state.pending.some(({ id }) => id === one.id));
-      if (!round) { failed(); return; }
-      state.pending.push({ id: round.id, at: round.at });
-      save();
+        one.at >= sent.start && one.at <= sent.end && (one.words ?? one.you) === sent.text && !tracked.has(one.id));
+      if (round) tracked.add(round.id);
+      else failed();
     }
-    for (const pending of [...state.pending]) {
-      const round = candidates.find((one) => one.id === pending.id);
-      if (round?.kind === "message" && !round.takenBack && (!round.reply || round.reply.eligibility === "queued")) continue;
-      state.pending.splice(state.pending.indexOf(pending), 1);
-      save();
-      if (round?.kind !== "message" || round.takenBack || !round.reply || round.reply.withdrawn) continue;
-      const notice = talkNotice(round.id, round.reply.words || round.reply.text);
-      for (const phone of state.phones) if (phone.moments.talk) void send(phone, notice);
+    // Only the newest ask can still get a normal answer. A card line or choice is not an ask.
+    const latest = candidates.find((one) => one.kind === "message" || one.id.startsWith("a:"));
+    const pending: Cursor[] = [];
+    const answers = [];
+    for (const round of candidates) {
+      if (!tracked.has(round.id) || round.kind !== "message" || round.takenBack) continue;
+      if (!round.reply || round.reply.eligibility === "queued") {
+        if (round === latest) pending.push({ id: round.id, at: round.at });
+      } else if (!round.reply.withdrawn) answers.push(talkNotice(round.id, round.reply.words || round.reply.text));
     }
+    if (pending.length !== state.pending.length || pending[0]?.id !== state.pending[0]?.id) save(state.phones, pending);
+    for (const notice of answers) for (const phone of state.phones) if (phone.moments.talk) void send(phone, notice);
   }
 
   function start() {
@@ -169,9 +198,8 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
           const cards = await axi.cards().catch(failed);
           if (run !== generation) return;
           if (!cards) continue;
-          last = cards;
+          markWithdrawals(cards);
           for (const { card, kind } of observe(cards)) void announce(card, kind, run).catch(failed);
-          scheduleWithdrawal();
         }
       } finally { reading = false; }
     }
@@ -186,7 +214,7 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
   }
 
   const valid = state.phones.filter((phone) => phone.access && Object.values(options.access).includes(phone.access) && subscription(phone) && switches(phone.moments));
-  if (valid.length !== state.phones.length) { state.phones = valid; save(); }
+  if (valid.length !== state.phones.length) save(valid);
   else if (valid.length) start();
 
   const small = bodyLimit({ maxSize: 8192 });
@@ -204,10 +232,10 @@ export function pushService(app: Hono<FailureEnv>, options: PushOptions, route: 
     const moments = data?.previous ? old?.moments : switches(data?.moments);
     if (!owner || !sub || !moments || data.key !== sender.publicKey()) return c.json({ error: "Invalid phone subscription." }, 400);
     const phone = { ...sub, moments, access: owner, shown: old?.shown ?? [] };
-    if (old && old.endpoint === sub.endpoint) Object.assign(old, phone);
-    else if (old) state.phones[state.phones.indexOf(old)] = phone;
-    else state.phones.push(phone);
-    save();
+    const index = old ? state.phones.indexOf(old) : -1;
+    save(old ? state.phones.with(index, phone) : [...state.phones, phone]);
+    // In-flight work for an unchanged endpoint must see the latest saved switches.
+    if (old && old.endpoint === sub.endpoint) state.phones[index] = Object.assign(old, phone);
     return c.json({ moments });
   });
   app.delete("/push/subscribe", small, async (c) => {

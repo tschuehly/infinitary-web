@@ -109,10 +109,10 @@ if (noun === "api" && verb === "inf:app:healthcheck") {
 } else if (noun === "api" && verb === "inf:models:slots") {
   answer(state.slots ?? { models: [], byName: [] });
 } else if (noun === "api" && verb === "inf:tasks:board") {
-  // The Mac can report a sighting between a notification's first snapshot and its send-time read.
-  if (state.seenDuringLookup) {
-    find(state.seenDuringLookup).currentUpdateSeen = true;
-    delete state.seenDuringLookup;
+  // The Mac can report a sighting or revision between the watch snapshot and the send-time read.
+  if (state.duringLookup) {
+    Object.assign(find(state.duringLookup.id), state.duringLookup);
+    delete state.duringLookup;
     save();
   }
   answer(state.board ?? { projects: [], tasks: [] });

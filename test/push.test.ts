@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempDisposableSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempDisposableSync, readFileSync, renameSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -68,7 +68,7 @@ test("only authenticated phones get a signed encrypted test and 410 forgets only
     requests.push(init!);
     return new Response(null, { status: requests.length === 1 ? 201 : 410 });
   } };
-  const { post, app, logged, stop } = setUp(undefined, dir.path, "current", options);
+  const { post, app, logged, stop, token } = setUp(undefined, dir.path, "current", options);
   try {
     const publicPart = await (await app.request("/push/key")).json();
     assert.deepEqual(Object.keys(publicPart), ["key"]);
@@ -85,6 +85,16 @@ test("only authenticated phones get a signed encrypted test and 410 forgets only
     assert.equal(receive(requests[0], publicPart.key).kind, "test");
     assert.equal((await post("/push/test", phone)).status, 502);
     assert.deepEqual(await (await post("/push/status", phone)).json(), { moments: null });
+    assert.deepEqual(await (await post("/push/status", other)).json(), { moments: data.moments });
+    // A failed rename must not change what the phone sees, especially when it tries to revoke access.
+    const path = join(dir.path, "push.json");
+    renameSync(path, `${path}.saved`);
+    mkdirSync(path);
+    assert.equal((await post("/push/subscribe", { ...data, subscription: other, moments: { ...data.moments, card: false } })).status, 502);
+    assert.deepEqual(await (await post("/push/status", other)).json(), { moments: data.moments });
+    const result = await app.request("/push/subscribe", { method: "DELETE", body: JSON.stringify(other),
+      headers: { host: "mac:8443", origin: "https://mac:8443", "x-axr-token": token, "content-type": "application/json" } });
+    assert.equal(result.status, 502);
     assert.deepEqual(await (await post("/push/status", other)).json(), { moments: data.moments });
     assert.ok(!logged.join(" ").includes(phone.endpoint));
   } finally { stop(); }
@@ -107,22 +117,31 @@ test("with the page closed, drop a card read during lookup and notify for the un
     const { key } = await (await world.app.request("/push/key")).json();
     const moments = { card: true, reply: false, talk: true };
     assert.equal((await world.post("/push/subscribe", { key, moments, subscription: phone })).status, 200);
-    const snapshots = () => world.sent().filter((args) => args[1] === "inf:cards:list").length;
-    await t.waitFor(() => assert.ok(world.sent().some((args) => args.includes("--after")) && snapshots()), { timeout: 5000 });
+    const read = () => JSON.parse(readFileSync(world.file, "utf8"));
+    const saved = () => JSON.parse(readFileSync(join(dir.path, "push.json"), "utf8"));
+    await t.waitFor(() => assert.ok(world.sent().some((args) => args.includes("--after")) &&
+      world.sent().filter((args) => args[1] === "inf:cards:list").length >= 2 &&
+      world.sent().some((args) => args[1] === "inf:tasks:board")), { timeout: 5000 });
     world.write({ ...sample, revision: 1, cards: [{ ...note, currentUpdateId: "update-2" }],
-      seenDuringLookup: note.id, recordConversation: true });
-    await t.waitFor(() => assert.ok(snapshots() >= 3), { timeout: 5000 });
-    assert.equal((await world.post("/say", { text: "Can we use the local network?" })).status, 200);
-    const state = JSON.parse(readFileSync(world.file, "utf8"));
-    await t.waitFor(() => assert.equal(JSON.parse(readFileSync(join(dir.path, "push.json"), "utf8")).pending.length, 1), { timeout: 5000 });
+      duringLookup: { id: note.id, currentUpdateSeen: true }, recordConversation: true });
+    await t.waitFor(() => assert.ok(read().cards[0].currentUpdateSeen), { timeout: 5000 });
+    for (const text of ["Which route is cheaper?", "Can we use the local network?"]) {
+      assert.equal((await world.post("/say", { text })).status, 200);
+      const { id, at } = read().rounds[0];
+      await t.waitFor(() => assert.deepEqual(saved().pending, [{ id, at }]), { timeout: 5000 });
+    }
+    const state = read();
     assert.equal(requests.length, 0, "the note was read between the watch and dispatch");
     state.rounds[0].reply = { text: "Yes. Use the LAN address." };
-    state.rounds.unshift({ kind: "message", through: "command", at: Date.now(), id: "a:5", you: "Build status?", reply: { text: "The build passed." } });
-    world.write({ ...state, revision: state.revision + 1, events: [{ type: "firstmate_reply" }, null], cards: [...state.cards, route] });
+    state.rounds.unshift({ kind: "message", through: "command", at: Date.now(), id: "a:6", you: "Build status?", reply: { text: "The build passed." } });
+    world.write({ ...state, revision: state.revision + 1, events: [{ type: "firstmate_reply" }, null], cards: [...state.cards, route],
+      duringLookup: { id: route.id, currentUpdateId: "update-3", body: "<p>The LAN address works.</p>" } });
     await t.waitFor(() => assert.ok(requests.length >= 2), { timeout: 6000 });
     const events = requests.map((one) => receive(one, key));
     assert.deepEqual(events.map((one) => one.kind).sort(), ["card", "talk"]);
     assert.equal(events.find((one) => one.kind === "talk").body, "Yes. Use the LAN address.");
+    assert.equal(events.find((one) => one.kind === "card").body, `${route.title}\nThe LAN address works.`);
+    assert.deepEqual(saved().pending, []);
     const headers = new Headers(requests[events.findIndex((one) => one.kind === "card")].headers);
     assert.deepEqual([headers.get("topic"), headers.get("urgency"), headers.get("ttl")], [route.id, "high", "86400"]);
   } finally { world.stop(); }

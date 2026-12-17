@@ -332,15 +332,17 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
     return card;
   }
 
-  async function home(c: Context, wanted?: string) {
+  async function home(c: Context, wanted?: string, life?: string) {
     let cards: Card[];
     try {
       cards = await availableCards(wanted !== undefined);
     } catch (failure) {
       if (!(failure instanceof AxiFailure) || failure.code !== "NO_CHANNEL") throw failure;
       // The page still opens, saying the Mac app is out of reach.
-      return send(c, "Home", homePage(undefined, ""), 502);
+      return send(c, "Home", homePage(undefined, "", !!notifications), 502);
     }
+    // Redirecting a stale tap to Home could mark a replacement read if it leads the deck.
+    if (wanted && life && !cards.some((card) => card.id === wanted && card.lifecycleId === life)) return c.redirect("/notice-ended");
     if (wanted !== undefined && !cards.some((card) => card.id === wanted)) return c.redirect("/");
     const now = stage(cards, await axi.board());
     const first = wanted ?? now.cards[0]?.id;
@@ -348,7 +350,8 @@ export function createApp({ axi: direct, gate, lanKey, taskRoot, doorFolder, adm
     return send(c, card?.title ?? "Home", homePage(now, card ? await drawn(card) : "", !!notifications));
   }
 
-  app.get("/", (c) => home(c, c.req.query("card")));
+  app.get("/", (c) => home(c, c.req.query("card"), c.req.query("life")));
+  app.get("/notice-ended", (c) => send(c, "Notification", messagePage("That card closed.")));
   app.get("/cards/:id", (c) => home(c, c.req.param("id")));
   app.get("/home", async (c) => c.json(stage(await availableCards(), await axi.board())));
   app.get("/cards/:id/fragment", async (c) => {

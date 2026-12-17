@@ -14,7 +14,7 @@ import { phone, receive } from "../support/push.ts";
 test("Talk enables alerts; foreground stays quiet, a reply replaces its card and opens the back", { timeout: 60000 }, async () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "web-alerts-"));
   const requests: RequestInit[] = [];
-  const { app, post, stop, changes } = setUp(undefined, dir.path, undefined, {
+  const { app, post, stop, changes, write } = setUp(undefined, dir.path, undefined, {
     folder: dir.path, access: { tailnet: "test" }, request: async (_url, init) => {
       requests.push(init!);
       return new Response(null, { status: 201 });
@@ -49,12 +49,15 @@ test("Talk enables alerts; foreground stays quiet, a reply replaces its card and
         document.body.dataset.prompt = String(navigator.userActivation.isActive);
         return permission();
       } });
-      const current = () => localStorage.getItem("subscribed") ? { ...peer, async unsubscribe() { localStorage.removeItem("subscribed"); return true; } } : null;
+      const current = () => {
+        const endpoint = localStorage.getItem("subscribed");
+        return endpoint ? { ...peer, endpoint, async unsubscribe() { localStorage.removeItem("subscribed"); return true; } } : null;
+      };
       Object.assign(PushManager.prototype, {
         async getSubscription() { return current(); },
         async subscribe(options: PushSubscriptionOptionsInit) {
           if (!options.userVisibleOnly || !options.applicationServerKey) throw new Error("Missing enrollment keys");
-          localStorage.setItem("subscribed", "1");
+          localStorage.setItem("subscribed", peer.endpoint);
           return current();
         },
       });
@@ -76,6 +79,21 @@ test("Talk enables alerts; foreground stays quiet, a reply replaces its card and
     await options.getByRole("button", { name: "Done" }).click();
     await page.locator("#axr-sheet [data-close]").click();
     const worker = context.serviceWorkers()[0];
+    // Browser-driven key replacement must preserve custom switches without re-enabling a revoked phone.
+    const renewed = { ...phone, endpoint: phone.endpoint + "2" };
+    const renew = (oldSubscription: typeof phone, newSubscription: typeof phone) => worker.evaluate(async (pair) => {
+      let job: Promise<unknown> | undefined;
+      const event = Object.assign(new Event("pushsubscriptionchange"), pair, {
+        waitUntil(work: Promise<unknown>) { job = work; },
+      });
+      dispatchEvent(event);
+      if (!job) throw new Error("Renewal handler did not run");
+      return job.then(() => "saved", () => "refused");
+    }, { oldSubscription, newSubscription });
+    assert.equal(await renew(phone, renewed), "saved");
+    await page.evaluate((endpoint) => localStorage.setItem("subscribed", endpoint), renewed.endpoint);
+    assert.deepEqual(await (await post("/push/status", phone)).json(), { moments: null });
+    assert.deepEqual(await (await post("/push/status", renewed)).json(), { moments: { card: false, reply: true, talk: true } });
     // Wait for this event's actual work, including a deliberate decision not to show anything.
     await worker.evaluate(`{
       const wait = ExtendableEvent.prototype.waitUntil;
@@ -116,7 +134,22 @@ test("Talk enables alerts; foreground stays quiet, a reply replaces its card and
     assert.equal(await options.getByRole("switch", { name: "New cards" }).isChecked(), false);
     await options.getByRole("switch", { name: "Buzz this phone" }).click();
     await options.getByText("Off", { exact: true }).waitFor();
+    assert.deepEqual(await (await post("/push/status", renewed)).json(), { moments: null });
+    assert.equal(await renew(renewed, phone), "refused");
     assert.deepEqual(await (await post("/push/status", phone)).json(), { moments: null });
+    await page.goto(`${origin}/?card=${route.id}&reply=1&life=older-opening`);
+    await page.getByText("That card closed.").waitFor();
+    assert.deepEqual(changes(), []);
+    // The Mac can be closed at launch. Recovery refreshes the deck, not the document or its event listeners.
+    write({ ...sampleState(), closed: true });
+    await page.goto(origin);
+    await page.locator("#axr-reach").waitFor();
+    write(sampleState());
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.locator("#axr-reach").waitFor({ state: "hidden" });
+    await page.locator("#axr-talk-open").click();
+    await page.getByRole("button", { name: "Alerts" }).click();
+    await options.getByText("Off", { exact: true }).waitFor();
   } finally {
     await context.close();
     stop();
